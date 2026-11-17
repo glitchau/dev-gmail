@@ -7,6 +7,7 @@ import pyotp
 import pytest
 from sqlalchemy import func, select
 
+from app import tasks
 from app.db import get_sessionmaker
 from app.gmail import oauth, sync
 from app.gmail.client import GmailApiError
@@ -293,40 +294,62 @@ def test_a_failed_sync_is_recorded(client, signed_in, mailbox, monkeypatch):
     assert status["state"] == "error" and "Gmail is down" in status["error"]
 
 
-def test_only_one_sync_at_a_time(client, signed_in, mailbox, monkeypatch):
+def test_a_second_task_waits_in_the_queue(client, signed_in, mailbox, monkeypatch):
     connect(mailbox, monkeypatch)
-    assert sync._running.acquire(blocking=False)
+    assert sync._running.acquire(blocking=False)  # something else is running
     try:
         response = client.post("/api/gmail/sync", json={}, headers=signed_in)
-        assert response.status_code == 409
+        assert response.status_code == 202
+        assert response.json() == {"started": True, "queued": True, "ahead": 1}
+        again = client.post("/api/gmail/sync", json={"full": True}, headers=signed_in).json()
+        assert again["queued"] is True  # the waiting sync is widened, not doubled
+        with get_sessionmaker()() as db:
+            line = tasks.waiting(db)
+            assert [(t.kind, t.params["full"]) for t in line] == [("sync", True)]
+        assert client.get("/api/gmail/status").json()["sync_queued"] is True
     finally:
         sync._running.release()
+    tasks.run_pending()
+    status = client.get("/api/gmail/status").json()
+    assert status["sync_queued"] is False and status["sync"]["kind"] == "full"
 
 
-def test_scheduler_starts_a_sync_when_due(mailbox, monkeypatch):
+def test_scheduler_queues_a_sync_and_the_rules_when_due(mailbox, monkeypatch):
     connect(mailbox, monkeypatch)
-    started = []
-    monkeypatch.setattr(
-        sync, "start_sync", lambda kind="auto", **kw: started.append((kind, kw)) or True
-    )
-
-    class Once:
-        """Lets the loop run one check, then stops it."""
-
-        def __init__(self):
-            self.calls = 0
-
-        def wait(self, _):
-            self.calls += 1
-            return self.calls > 1
-
-    sync.scheduler_loop(Once())
-    assert started == []  # synced just now
+    monkeypatch.setattr(tasks, "INLINE", False)  # look at the queue without running it
     with get_sessionmaker()() as db:
+        assert tasks.queue_scheduled_sync(db) is False  # synced just now
         db.scalar(select(GmailAccount)).last_sync_at = datetime.now(UTC) - timedelta(hours=25)
         db.commit()
-    sync.scheduler_loop(Once())
-    assert started == [("auto", {"run_rules": True})]
+        assert tasks.queue_scheduled_sync(db) is True
+        assert tasks.queue_scheduled_sync(db) is False  # one is already waiting
+        line = tasks.waiting(db)
+        assert [(t.kind, t.params) for t in line] == [("sync", {"full": False, "run_rules": True})]
+
+
+def test_the_sync_frequency_is_chosen_in_settings(client, signed_in, mailbox, monkeypatch):
+    connect(mailbox, monkeypatch)
+    status = client.get("/api/gmail/status").json()
+    assert status["sync_interval_hours"] == 24 and status["next_sync_at"] is not None
+    bad = client.put("/api/gmail/schedule", json={"sync_interval_hours": 5}, headers=signed_in)
+    assert bad.status_code == 422
+    out = client.put(
+        "/api/gmail/schedule", json={"sync_interval_hours": 3}, headers=signed_in
+    ).json()
+    assert out["sync_interval_hours"] == 3
+    due = datetime.fromisoformat(out["next_sync_at"])
+    assert timedelta(hours=2) < due - datetime.now(UTC) <= timedelta(hours=3)
+    with get_sessionmaker()() as db:
+        db.scalar(select(GmailAccount)).last_sync_at = datetime.now(UTC) - timedelta(hours=4)
+        db.commit()
+        monkeypatch.setattr(tasks, "INLINE", False)
+        assert tasks.queue_scheduled_sync(db) is True  # 4 h ago: due at every 3 h
+        tasks.cancel_all(db)
+        db.commit()
+    off = client.put("/api/gmail/schedule", json={"sync_interval_hours": 0}, headers=signed_in)
+    assert off.json()["next_sync_at"] is None
+    with get_sessionmaker()() as db:
+        assert tasks.queue_scheduled_sync(db) is False  # off: only when asked
 
 
 # --- analysis ------------------------------------------------------------------------------

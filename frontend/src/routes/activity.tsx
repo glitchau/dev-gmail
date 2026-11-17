@@ -38,8 +38,9 @@ export function ActivityPage() {
         <CardHeader>
           <CardTitle>Background jobs</CardTitle>
           <CardDescription>
-            Binning, archiving, rule runs and syncs: what is running now, then the latest. A one-off
-            action can be stopped; what it already did stays done.
+            Binning, archiving, rule runs and syncs run one at a time: what is running now, then the
+            queue in order (move or cancel what waits), then the latest. A running one-off action
+            can be stopped; what it already did stays done.
           </CardDescription>
         </CardHeader>
         <div className="border-t">

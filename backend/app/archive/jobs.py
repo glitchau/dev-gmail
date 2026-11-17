@@ -22,8 +22,10 @@ def run_job(job_id: int) -> None:
     with get_sessionmaker()() as db:
         job = db.get(ArchiveJob, job_id)
         account = db.scalar(select(GmailAccount))
-        if job is None:
-            return
+        if job is None or job.status not in ("queued", "running"):
+            return  # cancelled while it waited in the queue (D-034)
+        job.status, job.started_at = "running", datetime.now(UTC)
+        db.commit()
         try:
             if account is None:
                 raise store.ArchiveError("Gmail isn't connected.")

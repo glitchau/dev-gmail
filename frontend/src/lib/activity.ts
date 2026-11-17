@@ -2,6 +2,9 @@ import {
   Archive,
   Bookmark,
   MailX,
+  Clock,
+  Pause,
+  Play,
   CircleStop,
   Sparkles,
   ArchiveRestore,
@@ -35,7 +38,7 @@ export function describe(event: ActivityEvent): {
     case "rule.run": {
       const status = str(d.status);
       const rule = `"${str(d.rule)}"`;
-      const how = str(d.trigger) === "schedule" ? "daily run" : "run";
+      const how = str(d.trigger) === "schedule" ? "scheduled run" : "run";
       if (status === "needs_approval")
         return {
           icon: Workflow,
@@ -125,6 +128,39 @@ export function describe(event: ActivityEvent): {
       return {
         icon: Mail,
         text: `Started a one-off action on ${formatNumber(num(d.count))} emails (${str(d.scope)})`,
+      };
+    case "queue.cancelled":
+      return {
+        icon: Clock,
+        text: `Cancelled a queued task${str(d.title) ? `: ${str(d.title)}` : ""}`,
+      };
+    case "queue.paused":
+      return { icon: Pause, text: "Paused the task queue" };
+    case "queue.resumed":
+      return { icon: Play, text: "Resumed the task queue" };
+    case "gmail.schedule":
+      return {
+        icon: RefreshCw,
+        text:
+          num(d.sync_interval_hours) === 0
+            ? "Automatic syncs turned off"
+            : `Sync frequency set to every ${num(d.sync_interval_hours)} hours`,
+      };
+    case "categories.paused":
+      return {
+        icon: Pause,
+        text: str(d.until)
+          ? `AI categories paused until ${new Date(str(d.until)).toLocaleString("en-AU")}`
+          : "AI categories paused until resumed",
+      };
+    case "categories.resumed":
+      return { icon: Play, text: "AI categories resumed" };
+    case "categories.hours":
+      return {
+        icon: Sparkles,
+        text: d.enabled
+          ? `AI categories run only from ${str(d.start)} to ${str(d.end)}`
+          : "AI categories run at any time",
       };
     case "mail.action_stop":
       return { icon: CircleStop, text: `Asked job #${num(d.job_id)} to stop` };

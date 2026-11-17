@@ -60,7 +60,6 @@ def mailbox(monkeypatch):
         ]
     )
     monkeypatch.setattr(sync, "make_client", lambda account: fake)
-    monkeypatch.setattr(rules_api, "_background", lambda: False)
     with get_sessionmaker()() as db:
         db.add(
             GmailAccount(
@@ -241,6 +240,8 @@ def test_run_bins_what_matches_and_records_it(client, signed_in, mailbox):
     preview_and_approve(client, signed_in, rule["id"])
     assert run(client, signed_in, rule["id"]) == {
         "started": True,
+        "queued": False,
+        "ahead": None,
         "over_cap": False,
         "matched": None,
         "cap": 500,

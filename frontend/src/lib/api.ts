@@ -87,9 +87,16 @@ export type GmailStatus = {
   email: string | null;
   connected_at: string | null;
   messages: number;
+  /** Hours between scheduled syncs, each followed by the rules; 0 = off (D-035). */
   sync_interval_hours: number;
+  sync_interval_choices: number[];
+  next_sync_at: string | null;
+  sync_queued: boolean;
   sync: SyncState | null;
 };
+
+/** Starting a sync, a rule run or a job: it may wait in the queue (D-034). */
+export type Queued = { queued: boolean; ahead: number | null };
 
 export type Bucket = { key: string; count: number; bytes: number };
 
@@ -175,6 +182,9 @@ export type Rule = {
   last_run_at: string | null;
   last_run_status: RunStatus | null;
   stats: { runs: number; acted: number; bytes: number };
+  /** After the next scheduled sync (D-035); null when it won't run on its own. */
+  next_run_at: string | null;
+  run_queued: boolean;
 };
 
 export type RuleRun = {
@@ -207,7 +217,12 @@ export type RunItem = {
 export type RuleDetail = Rule & { runs: RuleRun[] };
 export type RunDetail = RuleRun & { items: RunItem[] };
 export type RuleTemplate = { id: string; name: string; definition: RuleDefinition };
-export type RunStart = { started: boolean; over_cap: boolean; matched: number | null; cap: number };
+export type RunStart = Queued & {
+  started: boolean;
+  over_cap: boolean;
+  matched: number | null;
+  cap: number;
+};
 
 export type ActivityEvent = {
   id: number;
@@ -253,7 +268,8 @@ export type ArchiveSearch = {
 
 export type ArchiveJob = {
   id: number;
-  status: "running" | "done" | "partial" | "error";
+  status: "queued" | "running" | "done" | "partial" | "cancelled" | "error";
+  ahead: number | null;
   mode: ArchiveMode;
   label_name: string;
   query: string;
@@ -328,6 +344,19 @@ export type CategoryStatus = {
   classified: number;
   remaining: number;
   messages: number;
+  pause: AiPause;
+};
+
+/** The AI categories' pause and hours (D-036). */
+export type AiPause = {
+  paused: "paused" | "until" | "hours" | null;
+  resumes_at: string | null;
+  paused_until: string | null;
+  paused_indefinitely: boolean;
+  hours_enabled: boolean;
+  hours_start: string;
+  hours_end: string;
+  hours_tz: string;
 };
 
 export type CategoryBucket = { key: string; name: string; count: number; bytes: number };

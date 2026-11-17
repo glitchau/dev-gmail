@@ -8,7 +8,16 @@ export type JobItem = {
   id: number;
   title: string;
   detail: string;
-  status: "running" | "done" | "partial" | "stopped" | "needs_approval" | "error" | "preview";
+  status:
+    | "queued"
+    | "running"
+    | "done"
+    | "partial"
+    | "stopped"
+    | "cancelled"
+    | "needs_approval"
+    | "error"
+    | "preview";
   total: number | null;
   done: number;
   skipped: number;
@@ -20,16 +29,27 @@ export type JobItem = {
   can_stop: boolean;
   stop_requested: boolean;
   frees_space: boolean;
+  /** While it waits (D-034): its queue entry, place (1 = next), how many run before it. */
+  queue_id: number | null;
+  place: number | null;
+  ahead: number | null;
 };
 
-export type JobsOut = { running: boolean; jobs: JobItem[] };
+export type JobsOut = { running: boolean; queue_paused: boolean; queued: number; jobs: JobItem[] };
+
+/** "Queued: 2 ahead of it" etc. */
+export function queuedText(ahead: number | null | undefined): string {
+  if (!ahead) return "Queued: it starts next.";
+  return `Queued: ${ahead} ${ahead === 1 ? "task" : "tasks"} ahead of it.`;
+}
 
 /** Every background job; polls every 2 s while one runs, else every 30 s. */
 export function useJobs(limit = 20) {
   return useQuery({
     queryKey: ["jobs", limit],
     queryFn: () => api.get<JobsOut>(`/jobs?limit=${limit}`),
-    refetchInterval: (query) => (query.state.data?.running ? 2000 : 30_000),
+    refetchInterval: (query) =>
+      query.state.data?.running || query.state.data?.queued ? 2000 : 30_000,
   });
 }
 

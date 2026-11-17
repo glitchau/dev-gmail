@@ -56,6 +56,8 @@ function Stats({ summary }: { summary: ArchiveSummary | undefined }) {
 }
 
 const JOB_STATUS: Record<ArchiveJob["status"], string> = {
+  queued: "Queued",
+  cancelled: "Cancelled",
   running: "Running",
   done: "Done",
   partial: "Partly done",

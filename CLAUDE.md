@@ -9,8 +9,9 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
   One Docker image serves both (D-003).
 - Status: phases 1 to 6 done (foundation; Gmail connect, sync, analysis; rules and
   activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
-  and rule ideas), then background jobs with Stop, and the Stats page (D-032, D-033). Next work
-  is whatever the owner asks for.
+  and rule ideas), then background jobs with Stop, the Stats page, one task queue, sync
+  frequency in Settings and pausing the AI categories (D-032 to D-036). Next work is whatever
+  the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
 
@@ -72,6 +73,9 @@ All checks pass before a commit. Tests without a local database: start a throwaw
 - **Acting on mail outside rules goes through `app/mail/actions.py`** (one background job, a
   preview count the confirmation must match, starred left alone unless picked; D-028). Never
   a synchronous loop over many emails in a request: nginx cuts requests at 60 s.
+- **Mailbox tasks go through the queue** (`app/tasks.py`, D-034): syncs, one-off actions,
+  archive jobs and rule runs are enqueued, then `tasks.kick()`; never started in a request or
+  refused because something else runs. Tests run queued tasks inline (`tasks.INLINE`).
 - **Charts** use only the `--chart-*` / `--seq-*` tokens in `index.css` (validated colours,
   D-031) and `src/components/charts.tsx`; text on a coloured fill is white or near-black.
 - Secrets kept in the database (TOTP secret, Gmail token) go through `app/security/crypto.py`.

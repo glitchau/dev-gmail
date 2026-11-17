@@ -4,13 +4,14 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
 
+from app import preferences
 from app.categories import service
 from app.db import get_db
 from app.gmail import sync
@@ -77,6 +78,74 @@ class StatusOut(BaseModel):
     classified: int
     remaining: int
     messages: int
+    pause: "PauseOut"
+
+
+class PauseOut(BaseModel):
+    """Whether the worker gets emails now (D-036), and the owner's settings for it."""
+
+    # None: it may run. paused (until resumed) | until (a moment) | hours (outside the hours)
+    paused: Literal["paused", "until", "hours"] | None
+    # When it runs again on its own (until / hours); None when paused until resumed.
+    resumes_at: datetime | None
+    paused_until: datetime | None
+    paused_indefinitely: bool
+    hours_enabled: bool
+    # Local times, "HH:MM", in hours_tz.
+    hours_start: str
+    hours_end: str
+    hours_tz: str
+
+
+StatusOut.model_rebuild()
+
+
+class PauseIn(BaseModel):
+    # Pause until this moment; or until resumed when indefinitely is set.
+    until: datetime | None = None
+    indefinitely: bool = False
+
+    @model_validator(mode="after")
+    def _one(self) -> "PauseIn":
+        if self.indefinitely == (self.until is not None):
+            raise ValueError("pause until a moment, or until resumed")
+        return self
+
+
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class HoursIn(BaseModel):
+    enabled: bool
+    start: str = Field(pattern=_HHMM)
+    end: str = Field(pattern=_HHMM)
+    tz: str = Field(max_length=64)
+
+    @field_validator("tz")
+    @classmethod
+    def _zone(cls, value: str) -> str:
+        if preferences.zone(value).key != value:
+            raise ValueError("not a time zone")
+        return value
+
+
+def _minutes(hhmm: str) -> int:
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
+def _hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _pause(db: Session) -> PauseOut:
+    row = preferences.get(db)
+    why, resumes = preferences.ai_paused(db)
+    return PauseOut(
+        paused=why, resumes_at=resumes, paused_until=row.ai_paused_until,  # type: ignore[arg-type]
+        paused_indefinitely=row.ai_paused, hours_enabled=row.ai_window_enabled,
+        hours_start=_hhmm(row.ai_window_start), hours_end=_hhmm(row.ai_window_end),
+        hours_tz=row.ai_window_tz,
+    )  # fmt: skip
 
 
 class TokenOut(BaseModel):
@@ -108,6 +177,8 @@ class ClaimOut(BaseModel):
     version: str
     categories: list[CategoryOut]
     items: list[ClaimItem]
+    # Why there is nothing to do while the owner has paused it (D-036); the worker just waits.
+    paused: str | None = None
 
 
 class ResultIn(BaseModel):
@@ -152,7 +223,43 @@ def _status(db: Session) -> StatusOut:
         classified=classified,
         remaining=service.remaining(db, version),
         messages=db.scalar(select(func.count()).select_from(Message)) or 0,
+        pause=_pause(db),
     )
+
+
+@router.post("/categories/pause", response_model=StatusOut)
+def pause(body: PauseIn, request: Request, session: Admin, db: Db) -> StatusOut:
+    """Pause the AI categories for a while or until resumed (D-036): the worker gets nothing."""
+    row = preferences.get(db)
+    row.ai_paused = body.indefinitely
+    row.ai_paused_until = body.until
+    audit(db, "categories.paused", request, session.user.username,
+          until=body.until.isoformat() if body.until else None)  # fmt: skip
+    db.commit()
+    return _status(db)
+
+
+@router.post("/categories/resume", response_model=StatusOut)
+def resume(request: Request, session: Admin, db: Db) -> StatusOut:
+    """End a pause. Set hours still apply."""
+    row = preferences.get(db)
+    row.ai_paused, row.ai_paused_until = False, None
+    audit(db, "categories.resumed", request, session.user.username)
+    db.commit()
+    return _status(db)
+
+
+@router.put("/categories/hours", response_model=StatusOut)
+def set_hours(body: HoursIn, request: Request, session: Admin, db: Db) -> StatusOut:
+    """Only categorise between these local times, e.g. overnight (D-036)."""
+    row = preferences.get(db)
+    row.ai_window_enabled = body.enabled
+    row.ai_window_start, row.ai_window_end = _minutes(body.start), _minutes(body.end)
+    row.ai_window_tz = body.tz
+    audit(db, "categories.hours", request, session.user.username, enabled=body.enabled,
+          start=body.start, end=body.end, tz=body.tz)  # fmt: skip
+    db.commit()
+    return _status(db)
 
 
 @router.get("/categories", response_model=StatusOut)
@@ -251,8 +358,11 @@ def claim(body: ClaimIn, worker: Worker, db: Db) -> ClaimOut:
     db.commit()
     account = db.scalar(select(GmailAccount))
     items = service.categories(db)
-    if account is None:
-        return ClaimOut(version=service.list_version(items), categories=_out(items), items=[])
+    why, _resumes = preferences.ai_paused(db)
+    if account is None or why is not None:
+        return ClaimOut(
+            version=service.list_version(items), categories=_out(items), items=[], paused=why
+        )
     version, found = service.claim(db, sync.make_client(account), body.limit)
     return ClaimOut(version=version, categories=_out(items), items=[ClaimItem(**f) for f in found])
 

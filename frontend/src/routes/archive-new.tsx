@@ -3,6 +3,7 @@ import {
   Archive,
   ArrowLeft,
   CircleCheck,
+  Clock,
   LoaderCircle,
   Paperclip,
   Search,
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui";
 import { api, ApiError, type ArchiveJob, type ArchiveMode, type ArchiveSearch } from "@/lib/api";
 import { GMAIL_ACTION_LABEL, useArchiveJob } from "@/lib/archive";
+import { queuedText } from "@/lib/jobs";
 import { ARCHIVE_MODE_LABEL, emptyDefinition } from "@/lib/rules";
 import { formatBytes, formatDate, formatNumber } from "@/lib/utils";
 
@@ -73,6 +75,21 @@ function BuildSearch({ onUse }: { onUse: (query: string) => void }) {
 function Progress({ job }: { job: ArchiveJob }) {
   const handled = job.done + job.failed + job.skipped;
   const share = job.requested ? Math.min(1, handled / job.requested) : 0;
+  if (job.status === "queued") {
+    return (
+      <p className="flex items-center gap-2 text-sm" role="status">
+        <Clock className="size-4 text-muted-foreground" />
+        {queuedText(job.ahead)} You can leave this page; Activity shows the queue.
+      </p>
+    );
+  }
+  if (job.status === "cancelled") {
+    return (
+      <p className="text-sm" role="status">
+        Cancelled before it started: nothing was archived.
+      </p>
+    );
+  }
   if (job.status === "running") {
     return (
       <div className="flex flex-col gap-2" role="status">
@@ -148,7 +165,8 @@ export function ArchiveNewPage() {
   });
 
   useEffect(() => {
-    if (job.data && job.data.status !== "running") void queryClient.invalidateQueries();
+    if (job.data && job.data.status !== "running" && job.data.status !== "queued")
+      void queryClient.invalidateQueries();
   }, [job.data, queryClient]);
 
   useEffect(() => {

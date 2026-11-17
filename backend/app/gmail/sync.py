@@ -5,15 +5,16 @@
   history no longer reaches back far enough.
 - Incremental sync: Gmail's history since the last sync; only changed messages are fetched.
 
-Only one sync runs at a time, in a background thread of this process (D-003). The scheduler
-starts an incremental sync once SYNC_INTERVAL_HOURS have passed since the last one.
+Only one mailbox job runs at a time (the lock below). Syncs asked for in the site, and the
+scheduled ones (app.tasks.scheduler_loop, at the frequency chosen in Settings), go through the
+task queue (D-034, D-035).
 """
 
 import logging
 import threading
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -211,20 +212,3 @@ def reset_interrupted() -> None:
             account.sync_state = "error"
             account.sync_error = "Interrupted by a restart. It runs again on the next sync."
             db.commit()
-
-
-def scheduler_loop(stop: threading.Event, check_every: float = 600) -> None:
-    """Every 10 minutes: if the last sync is SYNC_INTERVAL_HOURS old, sync, then run the rules."""
-    interval = timedelta(hours=get_settings().sync_interval_hours)
-    while not stop.wait(check_every):
-        try:
-            with get_sessionmaker()() as db:
-                account = db.scalar(select(GmailAccount))
-                due = account is not None and (
-                    account.last_sync_at is None
-                    or datetime.now(UTC) - account.last_sync_at >= interval
-                )
-            if due:
-                start_sync("auto", run_rules=True)
-        except Exception:  # noqa: BLE001 - try again next time
-            log.exception("Sync scheduler check failed")

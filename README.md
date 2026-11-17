@@ -5,9 +5,10 @@ A private website for one Gmail mailbox: see what fills it, clear it out with ru
 their attachments, on your own server instead of in Gmail.
 
 - **Status:** all five phases done: admin sign-in with an authenticator code; Gmail
-  connected through Google sign-in and synced daily; analysis of senders, domains, space and
+  connected through Google sign-in and synced on a schedule you pick; analysis of senders, domains, space and
   unsubscribe candidates; rules (Bin, label, mark read, remove from Inbox, archive) with preview,
-  approval and a daily run; an archive on the server (pick emails or use a rule; browse, read
+  approval, run after each scheduled sync; one queue of background tasks you can reorder,
+  cancel and pause; an archive on the server (pick emails or use a rule; browse, read
   safely, download, put back into Gmail); optional AI categories from a model on your own PC
   ([docs/AI_CATEGORIES.md](docs/AI_CATEGORIES.md)); one-click unsubscribe, saved views and
   keyboard shortcuts (press `?`); a Mail page to read and act on emails (one-off Bin, archive,

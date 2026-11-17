@@ -17,8 +17,6 @@ import pyotp
 import pytest
 from sqlalchemy import select
 
-from app.api import archive as archive_api
-from app.api import rules as rules_api
 from app.archive import jobs, mime, store
 from app.config import get_settings
 from app.db import get_sessionmaker
@@ -167,8 +165,6 @@ def mailbox(monkeypatch):
         "news1": plain_eml("Weekly news"),
     }
     monkeypatch.setattr(sync, "make_client", lambda account: fake)
-    monkeypatch.setattr(archive_api, "_background", lambda: False)
-    monkeypatch.setattr(rules_api, "_background", lambda: False)
     with get_sessionmaker()() as db:
         db.add(
             GmailAccount(

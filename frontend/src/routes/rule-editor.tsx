@@ -39,7 +39,14 @@ import {
   type RunStart,
 } from "@/lib/api";
 import type { RuleDraft } from "@/lib/mail";
-import { ACTION_LABEL, ARCHIVE_MODE_LABEL, emptyDefinition, RUN_STATUS_LABEL } from "@/lib/rules";
+import { queuedText } from "@/lib/jobs";
+import {
+  ACTION_LABEL,
+  ARCHIVE_MODE_LABEL,
+  emptyDefinition,
+  nextRunText,
+  RUN_STATUS_LABEL,
+} from "@/lib/rules";
 import { cn, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/utils";
 
 const CHANGE_ACTIONS: RuleAction[] = ["label", "mark_read", "remove_inbox"];
@@ -326,6 +333,7 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
   const queryClient = useQueryClient();
   const [preview, setPreview] = useState<RunDetail | null>(null);
   const [confirmLarge, setConfirmLarge] = useState<number | null>(null);
+  const [queued, setQueued] = useState<string | null>(null);
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["rule", rule.id] });
     void queryClient.invalidateQueries({ queryKey: ["rules"] });
@@ -352,6 +360,7 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
     onSuccess: (answer) => {
       if (answer.over_cap && answer.matched) setConfirmLarge(answer.matched);
       else setConfirmLarge(null);
+      setQueued(answer.queued ? queuedText(answer.ahead) : null);
       refresh();
     },
   });
@@ -380,7 +389,7 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
         </div>
         <CardDescription>
           {rule.approved
-            ? "Runs every day after the sync. Run now to do it straight away."
+            ? `${nextRunText(rule)} Run now to do it as soon as the queue allows.`
             : "Preview what the rule matches in Gmail right now, then approve it. Nothing changes until then."}
         </CardDescription>
       </CardHeader>
@@ -413,7 +422,7 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
               </Button>
               <Button variant="ghost" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
                 {rule.enabled ? <Pause /> : <Play />}
-                {rule.enabled ? "Pause daily run" : "Resume daily run"}
+                {rule.enabled ? "Pause automatic runs" : "Resume automatic runs"}
               </Button>
             </>
           )}
@@ -421,6 +430,15 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
         {error && (
           <p role="alert" className="text-sm text-danger">
             {errorText(error)}
+          </p>
+        )}
+        {queued && rule.run_queued && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {queued} Follow it under{" "}
+            <Link to="/activity#jobs" className="text-primary underline-offset-4 hover:underline">
+              Activity
+            </Link>
+            .
           </p>
         )}
         {showPreview && (
@@ -509,7 +527,7 @@ function History({ rule }: { rule: RuleDetail }) {
                   <tr key={run.id} className="border-b last:border-0">
                     <td className="py-2 pr-3 tabular-nums">{formatDateTime(run.started_at)}</td>
                     <td className="py-2 pr-3 text-muted-foreground">
-                      {run.trigger === "schedule" ? "Daily" : "Run now"}
+                      {run.trigger === "schedule" ? "Scheduled" : "Run now"}
                     </td>
                     <td
                       className={cn("py-2 pr-3", run.status === "error" && "text-danger")}

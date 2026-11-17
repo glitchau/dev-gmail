@@ -104,6 +104,8 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | `archived_attachments` | Each attachment inside an archived `.eml`: name, type, Content-ID, encoding, byte offsets, size (phase 4) |
 | `categories`, `classifications` | The AI category list; per message the category, confidence, model and list version, never its text (phase 5) |
 | `worker_tokens` | The PC worker's key (hashed), when it last asked and with which model (phase 5) |
+| `queued_tasks` | The task queue: kind, position, title, params (job, rule, sync options), status (D-034) |
+| `preferences` | One row: queue paused, sync frequency, AI pause and hours (D-034 to D-036) |
 | `action_jobs` | One-off actions: the ids, the action and mode, the scope, progress (phase 6); `stop_requested` when the owner pressed Stop (D-032) |
 | `unsubscribes`, `saved_views` | Each sender unsubscribed from (how, when, result); saved searches and archive filters (phase 5) |
 
@@ -112,7 +114,7 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | Part | Where |
 |---|---|
 | Definition and the Gmail search it builds, templates | `app/rules/definition.py` |
-| Preview, run, the cap, acting on Gmail, the daily run | `app/rules/engine.py` |
+| Preview, run, the cap, acting on Gmail, the scheduled run | `app/rules/engine.py` |
 | API: CRUD, `/rules/query`, preview, approve, run, enable, runs, `/activity` | `app/api/rules.py` |
 | Tables | `rules`, `rule_runs`, `rule_run_items` |
 
@@ -229,6 +231,19 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   `gmail_accounts`); running ones first. The page polls every 2 s while one runs, else 30 s.
 - **Stop** sets `stop_requested`; the job reads it before each chunk of 200, so it ends within
   one chunk as `stopped`. Done emails stay done; the rest are untouched.
+- **The queue (D-034):** `app/tasks.py`. Asking for a sync, a one-off action, an archive job or
+  a rule's Run now adds a `queued_tasks` row (its job record, if it has one, is `queued`) and
+  wakes the dispatcher thread, which runs the lowest position under the mailbox lock, one at
+  a time, unless the queue is paused (`preferences.queue_paused`). Restore of an archived email
+  and the old "bin all from a sender" still take the lock directly and are refused while it is
+  held. Waiting tasks survive a restart; the one that was running is marked failed. Tests set
+  `tasks.INLINE` (conftest) so a queued task runs inside the request.
+- **Sync frequency (D-035):** `preferences.sync_interval_hours` (else `SYNC_INTERVAL_HOURS`;
+  0 = off). `tasks.scheduler_loop` checks every minute and queues a sync with the rules after
+  it when one is due; `preferences.next_sync_at` gives the time shown in Settings and as each
+  rule's `next_run_at`.
+- **AI pause (D-036):** `preferences.ai_paused` / `ai_paused_until` / the hours window;
+  `/api/worker/claim` answers no emails (and `paused`) while any applies, so the worker idles.
 - **Stats** add up the audit events of finished work (`rule.run`, `mail.action`,
   `gmail.bin_sender`: their counts and bytes) and the `archived_messages` table. Archiving is
   counted only from the archive, so a rule or job that archives is not counted twice. Months

@@ -393,3 +393,45 @@ entry: Date, Context, Options considered, Decision, Consequences.
   UTC months) as a chart with a table view.
 - Consequences: no new table or counter to keep in step. Work done before the audit log
   recorded byte counts is counted as the log has it.
+
+## D-034: One queue for mailbox tasks
+- Date: 2026-11-18
+- Context: a second Move to Bin, archive job, sync or Run now while another task ran was
+  refused ("try again shortly"). The owner wanted to queue them, and chose: everything queues;
+  queued tasks can be cancelled and reordered; the whole queue can be paused.
+- Decision: syncs (Sync now, the scheduled one, the first after connecting), one-off actions,
+  archive jobs and rule Run now join one queue (`queued_tasks`) and run one at a time in order,
+  in the app's process. A task's own record (`action_jobs`, `archive_jobs`) is `queued` until it
+  starts, `cancelled` if taken out. At most one sync waits: asking again widens it (full, rules
+  after) instead of adding another; a rule waits at most once. In the jobs list (Activity) the
+  queue shows in order with To the front / Up / Down / Cancel, and Pause / Resume the queue
+  (a running task finishes; nothing new starts). The header shows "N queued" (and "paused").
+  Stop on a queued action cancels it. Logged: `queue.cancelled`, `queue.paused`,
+  `queue.resumed`. Supersedes "refused while busy" in D-010, D-014, D-016 and D-028; putting an
+  archived email back (D-019) is quick and still refused while a task runs.
+- Consequences: the queue is in the database, so waiting tasks survive a restart and run after
+  it. A queued action keeps the email ids its preview counted; each email's labels are read again
+  when it runs, as before, so what changed meanwhile is still handled safely.
+
+## D-035: Sync frequency chosen in Settings; when rules next run
+- Date: 2026-11-18
+- Context: the owner wanted to change how often it syncs, chose that rules keep running after
+  every scheduled sync, and asked to see when a rule will next run.
+- Decision: Settings › Gmail connection picks every 1, 3, 6, 12 or 24 hours, or Off (only Sync
+  now). It is stored in `preferences`; until picked, `SYNC_INTERVAL_HOURS` (24) applies. The
+  scheduler checks every minute and queues a sync with the approved rules after it. Off means
+  rules run only with Run now. Settings shows the next sync; the Rules page and each rule show
+  "Next run: today at 14:05, after the sync" (or that it is paused, queued, or that automatic
+  runs are off). Supersedes the daily schedule of D-010 and D-014 (the 500 cap and approvals are
+  unchanged).
+
+## D-036: Pausing the AI categories
+- Date: 2026-11-18
+- Context: the owner wanted to pause the AI categories, and chose all three ways: for a time,
+  until resumed, and on a schedule.
+- Decision: Settings › AI categories: Pause 1 hour, Pause until 7:00 (the browser's next
+  morning), Pause until I resume, Resume; and "Only run between" two local times (the browser's
+  time zone, kept with them; across midnight allowed, e.g. 22:00 to 07:00). While any applies,
+  the server gives the worker no emails (`paused` in the claim says why), so the worker on the PC
+  just idles and nothing on the PC changes. A pause comes on top of the hours. Logged as
+  `categories.paused`, `categories.resumed`, `categories.hours`.

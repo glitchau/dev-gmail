@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { AiPauseControls } from "@/components/ai-pause";
 import { Bar } from "@/components/bars";
 import {
   Badge,
@@ -214,6 +215,7 @@ export function AiCategoriesCard() {
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>AI categories</CardTitle>
+          {data?.pause.paused && data.worker_connected && <Badge tone="warning">Paused</Badge>}
           {data &&
             (online ? (
               <Badge tone="success">
@@ -235,6 +237,7 @@ export function AiCategoriesCard() {
           <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
         ) : (
           <>
+            {data.worker_connected && <AiPauseControls pause={data.pause} />}
             {data.worker_connected && (
               <div className="flex flex-col gap-2 text-sm">
                 <div className="flex items-center gap-3">

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, LoaderCircle } from "lucide-react";
+import { CircleCheck, Clock, LoaderCircle } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useState } from "react";
 
@@ -7,6 +7,7 @@ import { ProgressBar, StopButton } from "@/components/job-list";
 import { Button, Input } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 import { api, ApiError, type ArchiveMode } from "@/lib/api";
+import { queuedText } from "@/lib/jobs";
 import {
   useActionJob,
   type ActionJob,
@@ -32,6 +33,34 @@ function errorText(error: unknown): string {
 
 function JobProgress({ job }: { job: ActionJob }) {
   const handled = job.done + job.failed + job.skipped;
+  if (job.status === "queued") {
+    return (
+      <div className="flex flex-col gap-2" role="status">
+        <p className="flex items-center gap-2 text-sm">
+          <Clock className="size-4 text-muted-foreground" />
+          {queuedText(job.ahead)}
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            You can close this; it starts when its turn comes. Reorder or cancel it under{" "}
+            <Link to="/activity#jobs" className="text-primary underline-offset-4 hover:underline">
+              Activity
+            </Link>
+            .
+          </p>
+          <StopButton job={job} label="Cancel" />
+        </div>
+      </div>
+    );
+  }
+  if (job.status === "cancelled") {
+    return (
+      <p className="flex items-center gap-2 text-sm" role="status">
+        <CircleCheck className="size-4 text-muted-foreground" />
+        Cancelled before it started: nothing was changed.
+      </p>
+    );
+  }
   if (job.status === "running") {
     return (
       <div className="flex flex-col gap-2" role="status">
@@ -122,7 +151,7 @@ export function ActionDialog({
   });
 
   useEffect(() => {
-    if (job.data && job.data.status !== "running") {
+    if (job.data && job.data.status !== "running" && job.data.status !== "queued") {
       void queryClient.invalidateQueries();
       onDone?.();
     }
@@ -152,7 +181,9 @@ export function ActionDialog({
         <>
           <JobProgress job={job.data} />
           <div className="flex justify-end">
-            <Button onClick={close}>{job.data.status === "running" ? "Close" : "Done"}</Button>
+            <Button onClick={close}>
+              {job.data.status === "running" || job.data.status === "queued" ? "Close" : "Done"}
+            </Button>
           </div>
         </>
       ) : (

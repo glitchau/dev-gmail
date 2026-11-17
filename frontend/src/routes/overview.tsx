@@ -128,7 +128,7 @@ export function OverviewPage() {
           icon={Workflow}
           label="Active rules"
           value={formatNumber(data?.active_rules ?? 0)}
-          hint="Approved, running daily"
+          hint="Approved, running after each sync"
         />
       </div>
 
