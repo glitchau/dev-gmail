@@ -434,7 +434,7 @@ class ActionJob(Base):
     gmail_ids: Mapped[list[str]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), default=list
     )
-    # running | done | partial | error
+    # running | done | partial | stopped | error
     status: Mapped[str] = mapped_column(String(16), default="running")
     requested: Mapped[int] = mapped_column(Integer, default=0)
     done: Mapped[int] = mapped_column(Integer, default=0)
@@ -442,6 +442,8 @@ class ActionJob(Base):
     failed: Mapped[int] = mapped_column(Integer, default=0)
     bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     error: Mapped[str | None] = mapped_column(Text)
+    # The owner pressed Stop (D-032): the job finishes the chunk it is on, then stops.
+    stop_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )

@@ -109,3 +109,15 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
       `test_category_detail_suggests_rules`, `test_rule_suggestions_skip_what_a_rule_covers`)
 - [x] Charts: mail over time, space treemap, calendar heat map (D-031; `test_charts`, frontend
       `phase6.test.tsx`; looked at in a browser with made-up mail)
+
+## After phase 6: background jobs and stats (done, 2026-11-18)
+
+- [x] Every background job in one list on the Activity page, with progress, time left and
+      errors; a header indicator on every page while one runs (D-032;
+      `backend/tests/test_jobs_stats.py` `test_jobs_list_shows_actions_and_the_sync`, frontend
+      `jobs-stats.test.tsx`)
+- [x] Stop a one-off action: it ends after the chunk it is on, done emails stay done
+      (`test_a_running_job_is_listed_first_and_can_be_stopped`)
+- [x] Stats: binned, archived, space freed (and still in the Bin), cleared share, tidying, top
+      rules, months (D-033; `test_stats_count_bins_archives_and_tidying`, frontend
+      `jobs-stats.test.tsx`; looked at in a browser with made-up data)

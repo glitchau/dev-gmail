@@ -28,7 +28,15 @@ export function Bar({
 export type BarRow = { key: string; label: string; value: number; detail: string };
 
 /** A ranked list of bars: name on the left, bar, exact value on the right (a table and a chart). */
-export function BarList({ rows, caption }: { rows: BarRow[]; caption: string }) {
+export function BarList({
+  rows,
+  caption,
+  labelClassName = "w-28",
+}: {
+  rows: BarRow[];
+  caption: string;
+  labelClassName?: string;
+}) {
   const max = Math.max(0, ...rows.map((r) => r.value));
   return (
     <table className="w-full text-sm">
@@ -38,7 +46,10 @@ export function BarList({ rows, caption }: { rows: BarRow[]; caption: string }) 
           <tr key={row.key} className="group hover:bg-muted/50">
             <th
               scope="row"
-              className="w-28 py-1.5 pr-3 text-left font-normal text-muted-foreground"
+              className={cn(
+                "py-1.5 pr-3 text-left font-normal text-muted-foreground",
+                labelClassName,
+              )}
             >
               {row.label}
             </th>

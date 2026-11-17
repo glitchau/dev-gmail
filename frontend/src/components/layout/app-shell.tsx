@@ -6,6 +6,8 @@ import { Button } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
+import { JobsIndicator } from "@/components/job-list";
+
 import { Brand } from "./brand";
 import { ShortcutsHelp, useShortcuts } from "@/lib/shortcuts";
 
@@ -99,7 +101,8 @@ export function AppShell() {
             <Menu />
           </Button>
           <h1 className="text-sm font-semibold">{title}</h1>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex min-w-0 items-center gap-1">
+            <JobsIndicator />
             <ThemeToggle />
             <span className="hidden px-2 text-sm text-muted-foreground sm:inline">
               {me?.username}

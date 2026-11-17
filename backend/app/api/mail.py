@@ -671,6 +671,7 @@ class JobOut(BaseModel):
     failed: int
     bytes: int
     error: str | None
+    stop_requested: bool
     started_at: datetime
     finished_at: datetime | None
 
@@ -680,7 +681,7 @@ def _job_out(job: ActionJob) -> JobOut:
         id=job.id, status=job.status, actions=job.actions, archive_mode=job.archive_mode,
         label_name=job.label_name, scope=job.scope, requested=job.requested, done=job.done,
         skipped=job.skipped, failed=job.failed, bytes=job.bytes, error=job.error,
-        started_at=job.started_at, finished_at=job.finished_at,
+        stop_requested=job.stop_requested, started_at=job.started_at, finished_at=job.finished_at,
     )  # fmt: skip
 
 
@@ -737,4 +738,20 @@ def get_job(job_id: int, _: Admin, db: Db) -> JobOut:
     job = db.get(ActionJob, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job.")
+    return _job_out(job)
+
+
+@router.post("/mail/jobs/{job_id}/stop", response_model=JobOut)
+def stop_job(job_id: int, request: Request, session: Admin, db: Db) -> JobOut:
+    """Ask a running job to stop after the chunk it is on (D-032). Done emails stay done."""
+    job = db.get(ActionJob, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job.")
+    if job.status != "running":
+        raise HTTPException(status.HTTP_409_CONFLICT, "That job has already finished.")
+    if not job.stop_requested:
+        job.stop_requested = True
+        audit(db, "mail.action_stop", request, session.user.username, job_id=job.id,
+              done=job.done, requested=job.requested)  # fmt: skip
+        db.commit()
     return _job_out(job)

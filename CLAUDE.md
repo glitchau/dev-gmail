@@ -9,7 +9,8 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
   One Docker image serves both (D-003).
 - Status: phases 1 to 6 done (foundation; Gmail connect, sync, analysis; rules and
   activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
-  and rule ideas). Next work is whatever the owner asks for.
+  and rule ideas), then background jobs with Stop, and the Stats page (D-032, D-033). Next work
+  is whatever the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
 

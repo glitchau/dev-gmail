@@ -15,6 +15,7 @@ import { ArchiveNewPage } from "@/routes/archive-new";
 import { RuleEditorPage } from "@/routes/rule-editor";
 import { RulesPage } from "@/routes/rules";
 import { SettingsPage } from "@/routes/settings";
+import { StatsPage } from "@/routes/stats";
 
 export function App() {
   const { me, loading } = useAuth();
@@ -46,6 +47,7 @@ export function App() {
         <Route path="archive" element={<ArchivePage />} />
         <Route path="archive/new" element={<ArchiveNewPage />} />
         <Route path="archive/:id" element={<ArchiveMessagePage />} />
+        <Route path="stats" element={<StatsPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

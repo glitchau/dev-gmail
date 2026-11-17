@@ -18,8 +18,10 @@ from app.api import (
     categories,
     gmail,
     insights,
+    jobs,
     mail,
     rules,
+    stats,
     system,
     views,
 )
@@ -100,6 +102,8 @@ def create_app() -> FastAPI:
     app.include_router(archive.router, prefix="/api")
     app.include_router(categories.router, prefix="/api")
     app.include_router(views.router, prefix="/api")
+    app.include_router(jobs.router, prefix="/api")
+    app.include_router(stats.router, prefix="/api")
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     def api_not_found(path: str) -> JSONResponse:

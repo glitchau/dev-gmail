@@ -38,7 +38,7 @@ In production nginx on the server terminates HTTPS and forwards to the app on
 | `backend/app/config.py` | Every setting (environment variables, `.env` in development) |
 | `backend/app/models.py` | SQLAlchemy tables |
 | `backend/app/security/` | `passwords` (Argon2id), `totp`, `crypto` (Fernet), `sessions` (cookie, CSRF, lockout, client address) |
-| `backend/app/api/` | `auth` (sign-in), `system` (health, overview), `gmail`, `analysis`, `rules` (and the activity log), `archive` |
+| `backend/app/api/` | `auth` (sign-in), `system` (health, overview), `gmail`, `analysis`, `rules` (and the activity log), `archive`, `mail`, `insights`, `jobs`, `stats` |
 | `backend/app/archive/` | `store` (save, check, apply the mode, put back), `mime` (where the parts are, decoding), `render` (the safe HTML), `jobs` (hand-picked archiving) |
 | `backend/app/cli.py` | `create-admin`, `reset-password`, `reset-totp`, `generate-key` |
 | `backend/alembic/` | Migrations; the container runs `alembic upgrade head` as it starts |
@@ -104,7 +104,7 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | `archived_attachments` | Each attachment inside an archived `.eml`: name, type, Content-ID, encoding, byte offsets, size (phase 4) |
 | `categories`, `classifications` | The AI category list; per message the category, confidence, model and list version, never its text (phase 5) |
 | `worker_tokens` | The PC worker's key (hashed), when it last asked and with which model (phase 5) |
-| `action_jobs` | One-off actions: the ids, the action and mode, the scope, progress (phase 6) |
+| `action_jobs` | One-off actions: the ids, the action and mode, the scope, progress (phase 6); `stop_requested` when the owner pressed Stop (D-032) |
 | `unsubscribes`, `saved_views` | Each sender unsubscribed from (how, when, result); saved searches and archive filters (phase 5) |
 
 ## Rules (phase 3, D-006, D-013, D-014)
@@ -214,6 +214,25 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   count and starts the job.
 - **Charts** read only `messages` and `classifications`; days and weeks use the browser's
   time zone (`tz`, an IANA name, checked).
+
+## Background jobs and stats (D-032, D-033)
+
+| Part | Where |
+|---|---|
+| Every job in one list (`GET /api/jobs`): one-off actions, archive jobs, rule runs, the sync | `app/api/jobs.py` |
+| Stop a one-off action (`POST /api/mail/jobs/{id}/stop`) | `app/api/mail.py`, checked in `app/mail/actions.py` |
+| What has been binned, archived, tidied and freed (`GET /api/stats`) | `app/api/stats.py` |
+| Header indicator, the jobs list (Activity page), Stop | `frontend/src/components/job-list.tsx` |
+| The Stats page | `frontend/src/routes/stats.tsx`, `lib/jobs.ts` |
+
+- **Jobs** are only read from their own tables (`action_jobs`, `archive_jobs`, `rule_runs`,
+  `gmail_accounts`); running ones first. The page polls every 2 s while one runs, else 30 s.
+- **Stop** sets `stop_requested`; the job reads it before each chunk of 200, so it ends within
+  one chunk as `stopped`. Done emails stay done; the rest are untouched.
+- **Stats** add up the audit events of finished work (`rule.run`, `mail.action`,
+  `gmail.bin_sender`: their counts and bytes) and the `archived_messages` table. Archiving is
+  counted only from the archive, so a rule or job that archives is not counted twice. Months
+  are UTC.
 
 ## Settings
 

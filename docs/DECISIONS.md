@@ -363,3 +363,33 @@ entry: Date, Context, Options considered, Decision, Consequences.
   own light and dark card surfaces; magnitude in one blue ramp, also validated in both modes.
   Each chart has hover and keyboard tooltips, a legend, a table view, and clicking a bar, box
   or day opens the Mail page on those emails.
+
+## D-032: Background jobs in one place, and stopping a one-off action
+- Date: 2026-11-18
+- Context: the owner started a large "Move to Bin" in the background and, once its dialog was
+  closed, had no way to see how it was going.
+- Decision: one list of every background job (one-off actions, archive jobs, rule runs, the
+  sync) at the top of the Activity page, running first, each with progress (done of total,
+  space, left alone, failed), a rough time left from the pace so far, and errors. While any job
+  runs, the header on every page shows it with its progress and links to the list. A one-off
+  action can be stopped: Stop sets a flag the job checks before each chunk, so it ends within
+  one chunk (200 emails) as "stopped", logged as `mail.action_stop`. What was done stays done
+  (nothing is undone; binned mail can still be taken out of the Bin in Gmail for 30 days).
+  Archive jobs, rule runs and syncs are shown but not stoppable. The Activity filter "Mail and
+  rules" now includes one-off actions, which it had left out.
+
+## D-033: Stats of what the app has cleared
+- Date: 2026-11-18
+- Context: the owner asked how many emails have been binned and how much space was made.
+- Decision: a Stats page (`g` `t`; a summary on the Overview) counted from records already
+  kept: the audit events of rule runs, one-off actions and the old "bin all from a sender"
+  (emails and bytes each did), and the archive's own table. It shows space freed in Gmail
+  (binned, plus archived then binned and not put back) and how much of that is still in Gmail's
+  Bin (the last 30 days, which Google counts until the Bin empties); emails moved to the Bin,
+  split by rules, one-off and after archiving; the archive (emails, size, attachments, by
+  rules, put back); share of the mailbox cleared; labelled, marked read and out of the Inbox;
+  rule runs (automatic share) and the five rules that handled the most; unsubscribes; the
+  biggest single clear-out; the average email cleared; and the last 12 months (emails or space,
+  UTC months) as a chart with a table view.
+- Consequences: no new table or counter to keep in step. Work done before the audit log
+  recorded byte counts is counted as the log has it.

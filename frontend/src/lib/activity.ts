@@ -2,6 +2,7 @@ import {
   Archive,
   Bookmark,
   MailX,
+  CircleStop,
   Sparkles,
   ArchiveRestore,
   Download,
@@ -97,6 +98,36 @@ export function describe(event: ActivityEvent): {
           (num(d.failed) ? `, ${num(d.failed)} failed` : ""),
       };
     }
+    case "mail.action": {
+      const acts = Array.isArray(d.actions) ? (d.actions as string[]) : [];
+      const what = acts.includes("trash")
+        ? "moved to the Bin"
+        : acts.includes("archive")
+          ? "archived"
+          : acts.includes("label")
+            ? `labelled "${str(d.label)}"`
+            : "tidied";
+      const status = str(d.status);
+      if (status === "error" && !num(d.done))
+        return { icon: Trash2, text: `One-off action on ${str(d.scope)} failed`, tone: "danger" };
+      return {
+        icon: acts.includes("archive") ? Archive : acts.includes("trash") ? Trash2 : Mail,
+        text:
+          `${formatNumber(num(d.done))} emails ${what} (${str(d.scope)})` +
+          (num(d.bytes) ? `, ${formatBytes(num(d.bytes))}` : "") +
+          (status === "stopped"
+            ? `, stopped by you after ${formatNumber(num(d.done))} of ${formatNumber(num(d.requested))}`
+            : "") +
+          (num(d.failed) ? `, ${num(d.failed)} failed` : ""),
+      };
+    }
+    case "mail.action_requested":
+      return {
+        icon: Mail,
+        text: `Started a one-off action on ${formatNumber(num(d.count))} emails (${str(d.scope)})`,
+      };
+    case "mail.action_stop":
+      return { icon: CircleStop, text: `Asked job #${num(d.job_id)} to stop` };
     case "archive.requested":
       return { icon: Archive, text: `Archiving ${formatNumber(num(d.count))} emails` };
     case "archive.restored":

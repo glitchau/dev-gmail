@@ -85,7 +85,7 @@ export type ActionPreview = { count: number; bytes: number; starred_kept: number
 
 export type ActionJob = {
   id: number;
-  status: "running" | "done" | "partial" | "error";
+  status: "running" | "done" | "partial" | "stopped" | "error";
   actions: MailAction[];
   archive_mode: ArchiveMode;
   label_name: string;
@@ -96,6 +96,7 @@ export type ActionJob = {
   failed: number;
   bytes: number;
   error: string | null;
+  stop_requested: boolean;
   started_at: string;
   finished_at: string | null;
 };

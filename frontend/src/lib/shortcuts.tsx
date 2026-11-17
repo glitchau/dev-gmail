@@ -11,6 +11,7 @@ export const GO: { key: string; to: string; label: string }[] = [
   { key: "r", to: "/rules", label: "Rules" },
   { key: "e", to: "/archive", label: "Archive" },
   { key: "c", to: "/activity", label: "Activity" },
+  { key: "t", to: "/stats", label: "Stats" },
   { key: "s", to: "/settings", label: "Settings" },
 ];
 

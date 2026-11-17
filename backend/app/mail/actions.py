@@ -3,7 +3,8 @@
 A background mailbox job (one at a time with syncs, rules and archiving), in chunks so progress
 is saved: each email's labels are read again first (gone or binned ones are skipped; starred
 ones too unless the owner picked them by hand), then Bin, archive, label, mark read or take out
-of the Inbox. Never a permanent delete (D-004).
+of the Inbox. Never a permanent delete (D-004). The owner can stop a job (D-032): it is
+checked before each chunk, so what was done stays done and the rest is left alone.
 """
 
 import logging
@@ -40,8 +41,13 @@ def run_job(job_id: int) -> None:
             label = store.label_id(client, job.label_name) if "label" in job.actions else None
             if "archive" in job.actions:
                 store.clean_tmp()
+            stopped_by_owner = False
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for start in range(0, len(job.gmail_ids), CHUNK):
+                    db.refresh(job, ["stop_requested"])
+                    if job.stop_requested:
+                        stopped_by_owner = True
+                        break
                     chunk = job.gmail_ids[start : start + CHUNK]
                     rows = []
                     for message in pool.map(client.get_metadata, chunk):
@@ -58,6 +64,8 @@ def run_job(job_id: int) -> None:
             job.status = "partial" if (job.failed or job.error) else "done"
             if job.error and not job.done:
                 job.status = "error"
+            if stopped_by_owner:
+                job.status = "stopped"
         except Exception as exc:  # noqa: BLE001 - recorded on the job for the owner
             log.exception("Action job %s failed", job_id)
             db.rollback()
