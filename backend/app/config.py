@@ -42,6 +42,22 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_lockout_minutes: int = 15
 
+    # Gmail (docs/GOOGLE_SETUP.md). Both empty: the Connect button explains what is missing.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # The site's public address, for Google's redirect (https://gmail.mattclout.dev). Empty: taken
+    # from each request (fine for http://localhost:5173 in development).
+    public_url: str = ""
+    # Automatic incremental sync (D-010); off in the tests.
+    sync_interval_hours: int = 24
+    scheduler_enabled: bool = True
+    # Gmail requests in flight at once during a sync (Gmail allows about 50 metadata reads/s).
+    gmail_concurrency: int = 8
+
+    @property
+    def gmail_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
     @property
     def sqlalchemy_url(self) -> str:
         url = self.database_url

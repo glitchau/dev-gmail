@@ -7,7 +7,7 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Alembic, PostgreSQL; uv.
   Frontend: React 19 + TypeScript + Vite + Tailwind 4, TanStack Query, React Router, lucide icons.
   One Docker image serves both (D-003).
-- Status: phase 1 (foundation) done; phase 2 (Gmail connect and analysis) next.
+- Status: phases 1 (foundation) and 2 (Gmail connect, sync, analysis) done; phase 3 (rules) next.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
 
@@ -32,6 +32,7 @@ Node is at `C:\Program Files\nodejs` (Git Bash: `export PATH="/c/Program Files/n
 | Frontend checks | `frontend`: `npm run lint`, `npm run typecheck`, `npm test`, `npm run format:check`, `npm run build` |
 | Run UI (dev) | `frontend`: `npm run dev` (http://localhost:5173, forwards `/api` to :8000) |
 | Production image | repo root: `docker compose up --build` (its own PostgreSQL; http://localhost:8000) |
+| Gmail in tests | `backend/tests/fake_gmail.py`: `FakeGmail` has `GmailClient`'s methods; patch `app.gmail.sync.make_client`. Tests never call Google |
 | Admin commands | `backend`: `uv run python -m app.cli create-admin` / `reset-password` / `reset-totp` / `generate-key` |
 
 All checks pass before a commit. Tests without a local database: start a throwaway

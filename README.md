@@ -4,8 +4,9 @@ A private website for one Gmail mailbox: see what fills it, clear it out with ru
 "move job adverts older than 14 days to the Bin"), and archive emails you want to keep, with
 their attachments, on your own server instead of in Gmail.
 
-- **Status:** phase 1 of 5, the foundation: admin sign-in with an authenticator code, the themed
-  app shell, health checks, tests and CI. Gmail comes in phase 2: [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Status:** phase 2 of 5: admin sign-in with an authenticator code; Gmail connected through
+  Google sign-in and synced daily; analysis of senders, domains, space and unsubscribe
+  candidates; "bin all from a sender". Rules come in phase 3: [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Stack:** FastAPI + PostgreSQL + React (Vite, Tailwind), one Docker image.
 - Deployed at https://gmail.mattclout.dev; runs anywhere Docker does.
 

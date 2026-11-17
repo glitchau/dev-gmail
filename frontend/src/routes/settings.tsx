@@ -1,5 +1,6 @@
 import { LoaderCircle, Monitor, Moon, ShieldCheck, Sun } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 
 import {
   Badge,
@@ -12,6 +13,7 @@ import {
   Input,
   Label,
 } from "@/components/ui";
+import { GmailConnectionCard } from "@/components/gmail-connection";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useTheme, type ThemePreference } from "@/lib/theme";
@@ -91,6 +93,13 @@ const THEMES: { value: ThemePreference; label: string; icon: typeof Moon }[] = [
 export function SettingsPage() {
   const { me } = useAuth();
   const { preference, setPreference } = useTheme();
+  // Google sends the browser back to /settings?gmail=connected (or ?gmail_error=...).
+  const [params] = useSearchParams();
+  const notice = params.get("gmail_error")
+    ? { ok: false, text: params.get("gmail_error")! }
+    : params.get("gmail") === "connected"
+      ? { ok: true, text: "Gmail is connected. The first sync is reading your mailbox now." }
+      : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -153,18 +162,7 @@ export function SettingsPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <CardTitle>Gmail connection</CardTitle>
-            <Badge tone="accent">Phase 2</Badge>
-          </div>
-          <CardDescription>
-            Connect with Google (Gmail API, permission to read, label and move mail to the Bin;
-            never permanent deletion). The token is stored encrypted on the server.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <GmailConnectionCard notice={notice} />
     </div>
   );
 }

@@ -83,3 +83,38 @@ entry: Date, Context, Options considered, Decision, Consequences.
 - Decision: dark by default, light and "system" by choice (saved in the browser); slate neutrals,
   an indigo/violet accent, the Inter font bundled with the app (no CDN), a sidebar layout.
   Components use the semantic colour tokens in `frontend/src/index.css` only.
+
+## D-009: Gmail over plain HTTPS, without Google's client libraries
+- Date: 2026-11-17
+- Context: the container is capped at 256 MB (D-003); `google-api-python-client` and its
+  dependencies are large, and the app needs only a handful of calls.
+- Decision: OAuth (with PKCE) and the Gmail REST calls are made with `httpx`
+  (`app/gmail/oauth.py`, `app/gmail/client.py`), with retries and back-off on rate limits.
+- Consequences: any new Gmail call is added to `GmailClient` (and to the tests' `FakeGmail`).
+
+## D-010: Sync metadata of everything but Spam and Bin, daily and on demand
+- Date: 2026-11-17
+- Context: the owner chose to analyse the whole mailbox except Spam and Bin, synced daily plus
+  a "Sync now" button.
+- Decision: the first sync (and any "Full re-sync", or when Gmail's history no longer reaches
+  back) lists every message id and stores each one's metadata: sender, subject, date, size,
+  labels, category, List-Unsubscribe, attachment flag. Never bodies. Afterwards an incremental
+  sync reads Gmail's history and fetches only changed messages. The scheduler, inside the app,
+  starts one when the last sync is `SYNC_INTERVAL_HOURS` (24) old. One sync at a time.
+- Consequences: the analysis is as fresh as the last sync; a sync cut short by a restart is
+  recorded as an error and simply runs again.
+
+## D-011: "Never opened" means still unread
+- Date: 2026-11-17
+- Context: Gmail records read/unread, not when a message was opened.
+- Decision: a sender's "unread share" is the part of their mail still marked unread; "last
+  read" is the newest of their emails that is not unread. Unsubscribe candidates: senders with
+  a List-Unsubscribe header, at least 5 emails and 80% or more unread.
+
+## D-012: "Bin all from a sender", with a preview and confirmation
+- Date: 2026-11-17
+- Context: the owner wanted this one action in phase 2, before rules.
+- Decision: a preview shows how many emails and how much space; starred emails are always
+  kept. The confirmation must carry the previewed count, or nothing happens (the data changed).
+  Each email goes to the Bin (D-004); the audit log records the sender, the count, the space and
+  every Gmail id moved.

@@ -1,19 +1,6 @@
-import { Activity, Archive, ChartColumn, Workflow } from "lucide-react";
+import { Activity, Archive, Workflow } from "lucide-react";
 
 import { ComingSoon } from "@/components/empty-state";
-
-export function AnalysisPage() {
-  return (
-    <ComingSoon icon={ChartColumn} title="Analysis" phase="Phase 2">
-      <p>
-        Your top senders and domains with the space they use and when you last opened one; mailbox
-        size by year and by category; the largest emails and attachments; senders you never open
-        that offer an unsubscribe link.
-      </p>
-      <p>Every list has one-click actions: make a rule, bin everything from a sender, archive.</p>
-    </ComingSoon>
-  );
-}
 
 export function RulesPage() {
   return (

@@ -1,27 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  Archive,
+  ArrowRight,
   Check,
+  ChartColumn,
   Circle,
   HardDrive,
   Mail,
-  ShieldCheck,
+  MailOpen,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
+import { Link } from "react-router";
 
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui";
 import { api, type Overview } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { cn, formatBytes, formatNumber } from "@/lib/utils";
+import { cn, formatBytes, formatDateTime, formatNumber } from "@/lib/utils";
 
 function Stat({
   icon: Icon,
@@ -43,7 +37,7 @@ function Stat({
         </span>
       </div>
       <p className="mt-3 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      <p className="mt-1 truncate text-xs text-muted-foreground">{hint}</p>
     </Card>
   );
 }
@@ -69,6 +63,26 @@ function Step({ done, title, text }: { done: boolean; title: string; text: strin
   );
 }
 
+function ButtonLink({
+  to,
+  icon: Icon,
+  children,
+}: {
+  to: string;
+  icon: LucideIcon;
+  children: string;
+}) {
+  return (
+    <Link
+      to={to}
+      className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm shadow-primary/20 transition hover:brightness-110"
+    >
+      <Icon className="size-4" />
+      {children}
+    </Link>
+  );
+}
+
 export function OverviewPage() {
   const { me } = useAuth();
   const overview = useQuery({
@@ -76,6 +90,8 @@ export function OverviewPage() {
     queryFn: () => api.get<Overview>("/overview"),
   });
   const data = overview.data;
+  const connected = data?.gmail_connected ?? false;
+  const synced = connected && data?.last_sync_at !== null;
 
   return (
     <div className="flex flex-col gap-8">
@@ -89,27 +105,27 @@ export function OverviewPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
           icon={Mail}
-          label="Gmail"
-          value={data?.gmail_connected ? "Connected" : "Not connected"}
-          hint="Connect your account in phase 2"
+          label="Emails"
+          value={connected ? formatNumber(data?.mailbox_messages ?? 0) : "Not connected"}
+          hint={connected ? (data?.gmail_email ?? "") : "Connect Gmail in Settings"}
+        />
+        <Stat
+          icon={HardDrive}
+          label="Space in Gmail"
+          value={connected ? formatBytes(data?.mailbox_bytes ?? 0) : "—"}
+          hint={synced ? `Synced ${formatDateTime(data?.last_sync_at)}` : "After the first sync"}
+        />
+        <Stat
+          icon={MailOpen}
+          label="Unread"
+          value={connected ? formatNumber(data?.mailbox_unread ?? 0) : "—"}
+          hint="Never opened"
         />
         <Stat
           icon={Workflow}
           label="Active rules"
           value={formatNumber(data?.active_rules ?? 0)}
-          hint="Preview first, then scheduled"
-        />
-        <Stat
-          icon={Archive}
-          label="Archived emails"
-          value={formatNumber(data?.archive.messages ?? 0)}
-          hint="Kept on the server"
-        />
-        <Stat
-          icon={HardDrive}
-          label="Archive size"
-          value={formatBytes(data?.archive.bytes ?? 0)}
-          hint="Copied off the server incrementally"
+          hint="Rules arrive in phase 3"
         />
       </div>
 
@@ -117,11 +133,9 @@ export function OverviewPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <CardTitle>Getting started</CardTitle>
-            <Badge tone="accent">Phase 1 of 5</Badge>
+            <Badge tone="accent">Phase 2 of 5</Badge>
           </div>
-          <CardDescription>
-            The steps to a tidy mailbox. The guide is docs/GOOGLE_SETUP.md.
-          </CardDescription>
+          <CardDescription>The steps to a tidy mailbox.</CardDescription>
         </CardHeader>
         <CardContent>
           <ol className="flex flex-col gap-4">
@@ -131,35 +145,36 @@ export function OverviewPage() {
               text="Password plus an authenticator code."
             />
             <Step
-              done={false}
-              title="Create the Google Cloud project"
-              text="Enable the Gmail API and an OAuth client for this site."
-            />
-            <Step
-              done={false}
+              done={connected}
               title="Connect Gmail"
               text="Sign in with Google once; the app keeps an encrypted token."
             />
             <Step
+              done={synced}
+              title="First sync"
+              text="Sender, subject, date, size and labels of every email (not the contents)."
+            />
+            <Step
               done={false}
               title="Look at the analysis"
-              text="Top senders, space by age and category, unsubscribe candidates."
+              text="Top senders, space by year and category, unsubscribe candidates."
             />
             <Step
               done={false}
               title="Create your first rule"
-              text="For example: bin job adverts older than 14 days."
+              text="Phase 3: for example, bin job adverts older than 14 days."
             />
           </ol>
           <div className="mt-6 flex flex-wrap gap-2">
-            <Button disabled>
-              <Mail />
-              Connect Gmail
-            </Button>
-            <Button variant="secondary" disabled>
-              <ShieldCheck />
-              Review permissions
-            </Button>
+            {synced ? (
+              <ButtonLink to="/analysis" icon={ChartColumn}>
+                Open the analysis
+              </ButtonLink>
+            ) : (
+              <ButtonLink to="/settings" icon={connected ? ArrowRight : Mail}>
+                {connected ? "See the sync" : "Connect Gmail"}
+              </ButtonLink>
+            )}
           </div>
         </CardContent>
       </Card>

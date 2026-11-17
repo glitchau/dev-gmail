@@ -58,7 +58,71 @@ export type TotpSetup = { secret: string; otpauth_uri: string; qr_code: string }
 
 export type Overview = {
   gmail_connected: boolean;
+  gmail_email: string | null;
+  mailbox_messages: number;
+  mailbox_bytes: number;
+  mailbox_unread: number;
+  last_sync_at: string | null;
   archive: { messages: number; bytes: number };
   active_rules: number;
   version: string;
 };
+
+export type SyncState = {
+  state: "idle" | "running" | "error";
+  kind: "full" | "incremental" | null;
+  done: number;
+  total: number | null;
+  error: string | null;
+  started_at: string | null;
+  last_sync_at: string | null;
+  last_full_sync_at: string | null;
+};
+
+export type GmailStatus = {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  connected_at: string | null;
+  messages: number;
+  sync_interval_hours: number;
+  sync: SyncState | null;
+};
+
+export type Bucket = { key: string; count: number; bytes: number };
+
+export type Summary = {
+  messages: number;
+  bytes: number;
+  unread: number;
+  with_attachments: number;
+  oldest: string | null;
+  newest: string | null;
+  by_category: Bucket[];
+  by_year: Bucket[];
+};
+
+export type SenderRow = {
+  key: string;
+  name: string;
+  count: number;
+  bytes: number;
+  unread: number;
+  unread_share: number;
+  last_received: string;
+  last_read: string | null;
+  unsubscribe_url: string | null;
+};
+
+export type LargeRow = {
+  gmail_id: string;
+  from_name: string;
+  from_email: string;
+  subject: string;
+  received_at: string;
+  size_bytes: number;
+  has_attachments: boolean;
+};
+
+export type BinPreview = { count: number; bytes: number; starred_kept: number };
+export type BinResult = { binned: number; bytes: number; failed: number };

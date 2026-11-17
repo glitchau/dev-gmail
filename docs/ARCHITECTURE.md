@@ -56,31 +56,47 @@ Everything security-related goes into `audit_events`.
 
 ## Gmail (phases 2 to 4)
 
-- **Connect:** OAuth web-server flow with `state` and PKCE, `access_type=offline`, scope
-  `gmail.modify`. Redirect URI `/api/gmail/oauth/callback`. The refresh token is stored with
-  `crypto.encrypt`; access tokens are kept in memory only.
-- **Sync (metadata only):** `users.messages.list` for the ids, then batched
-  `users.messages.get?format=metadata` for From, To, Subject, Date, List-Unsubscribe, size,
-  labels and attachment flag. Afterwards `users.history.list` from the stored `historyId` brings
-  only what changed. Bodies are fetched only to preview, to match body words, or to archive.
-  Requests are batched and back off on quota errors.
-- **Actions:** move to Bin with `users.messages.trash` / `batchModify`; labels with
-  `batchModify`. Never `messages.delete` (D-004).
+All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gmail/client.py`.
+
+- **Connect** (`app/api/gmail.py`): `POST /api/gmail/oauth/start` stores a single-use `state`
+  (hashed) and a PKCE verifier (encrypted) for 10 minutes and returns Google's consent URL
+  (`access_type=offline`, `prompt=consent`, scope `gmail.modify`). Google sends the browser back
+  to `/api/gmail/oauth/callback`. The SameSite=Strict session cookie is not sent on that
+  cross-site redirect, so the `state` is the proof; the callback checks the granted scope,
+  stores the refresh token encrypted, starts the first sync and redirects to `/settings`.
+  Access tokens live in memory only. Disconnect revokes the token at Google and deletes the
+  synced metadata.
+- **Sync (metadata only, D-010; `app/gmail/sync.py`):** full: `users.getProfile` for the
+  `historyId`, `users.messages.list` (Spam and Bin excluded) for the ids, `has:attachment` for
+  the attachment flag, then `users.messages.get?format=metadata` (From, Subject, Date,
+  List-Unsubscribe; size, labels) for each, `GMAIL_CONCURRENCY` at a time, stored in chunks of
+  200 with progress. Incremental: `users.history.list` from the stored `historyId`; changed
+  messages are refetched, deleted or binned ones removed. If the history is too old, a full sync
+  runs instead. Requests back off on rate limits and retry server errors. One sync at a time,
+  in a background thread; the scheduler thread starts one daily.
+- **Analysis** (`app/api/analysis.py`): SQL over `messages` only: summary, by year and
+  category, senders and domains (count, space, unread share, last read; D-011), largest emails,
+  unsubscribe candidates.
+- **Actions:** move to Bin with `users.messages.trash`, one message at a time in parallel; later
+  labels with `batchModify`. Never `messages.delete` (D-004). "Bin all from a sender" (D-012)
+  needs the previewed count and logs every id it moved.
 - **Archive:** `users.messages.get?format=raw` gives the original RFC 822 message. It is written
   to `DATA_DIR/archive/<yyyy>/<mm>/<gmail id>/message.eml`, its attachments extracted beside it,
   and a row with its SHA-256, size, sender, subject, date and labels saved. The copy is
   re-read and checked against the hash before the Gmail copy is binned or labelled (D-007).
   Files are never changed once written.
 
-### Planned tables
+### Tables
 
 | Table | Holds |
 |---|---|
-| `gmail_account` | The one connected address, encrypted refresh token, granted scopes, last `historyId` |
-| `messages` | Metadata of every message (no bodies): ids, sender and domain, subject, date, size, labels, category, unsubscribe link, attachments flag |
-| `rules`, `rule_runs`, `rule_run_items` | Rule definitions (conditions as JSON, Gmail query, action, schedule, approval) and each run with what it touched |
-| `archived_messages`, `archived_attachments` | What was archived, where, its hash and metadata |
-| `classifications` | Optional local-AI categories per message (phase 5) |
+| `admin_users`, `auth_sessions`, `login_attempts`, `audit_events` | Sign-in (phase 1) |
+| `gmail_accounts` | The one connected address, encrypted refresh token, granted scopes, last `historyId`, sync state and progress (phase 2) |
+| `oauth_states` | Google sign-ins in progress: hashed state, encrypted PKCE verifier, 10-minute expiry (phase 2) |
+| `messages` | Metadata of every message except Spam and Bin (no bodies): ids, sender and domain, subject, date, size, labels, category, read/starred/important, unsubscribe header, attachments flag (phase 2) |
+| Planned: `rules`, `rule_runs`, `rule_run_items` | Rule definitions (conditions as JSON, Gmail query, action, schedule, approval) and each run with what it touched |
+| Planned: `archived_messages`, `archived_attachments` | What was archived, where, its hash and metadata |
+| Planned: `classifications` | Optional local-AI categories per message (phase 5) |
 
 ## Rules (phase 3, D-006)
 
@@ -93,7 +109,8 @@ optional local-AI check → cap → action → log. Previews run the same code w
 ## Settings
 
 Every setting is an environment variable, documented in [../.env.example](../.env.example), with
-defaults in `backend/app/config.py`. Production adds Google's client id and secret in phase 2.
+defaults in `backend/app/config.py`. Gmail needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and,
+in production, `PUBLIC_URL`.
 
 ## Security
 

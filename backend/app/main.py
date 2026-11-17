@@ -1,5 +1,9 @@
 """The FastAPI app: the API under /api and the built React app for everything else (D-003)."""
 
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -7,8 +11,9 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from app import __version__
-from app.api import auth, system
+from app.api import analysis, auth, gmail, system
 from app.config import get_settings
+from app.gmail import sync
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
@@ -32,9 +37,23 @@ class SecurityHeaders(BaseHTTPMiddleware):
         return response
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """The daily Gmail sync (D-010) runs in this process (D-003)."""
+    stop = threading.Event()
+    if get_settings().scheduler_enabled:
+        sync.reset_interrupted()
+        threading.Thread(
+            target=sync.scheduler_loop, args=(stop,), name="sync-scheduler", daemon=True
+        ).start()
+    yield
+    stop.set()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
+        lifespan=lifespan,
         title="dev-gmail",
         version=__version__,
         docs_url="/api/docs" if settings.app_env != "production" else None,
@@ -44,6 +63,8 @@ def create_app() -> FastAPI:
     app.add_middleware(SecurityHeaders)
     app.include_router(system.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
+    app.include_router(gmail.router, prefix="/api")
+    app.include_router(analysis.router, prefix="/api")
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     def api_not_found(path: str) -> JSONResponse:

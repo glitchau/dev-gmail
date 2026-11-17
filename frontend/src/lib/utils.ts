@@ -18,3 +18,34 @@ export function formatBytes(bytes: number): string {
 export function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-AU").format(value);
 }
+
+const DATE = new Intl.DateTimeFormat("en-AU", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "2-digit",
+});
+const DATE_TIME = new Intl.DateTimeFormat("en-AU", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** "17/11/26" (Australian order). */
+export function formatDate(iso: string | null | undefined): string {
+  return iso ? DATE.format(new Date(iso)) : "—";
+}
+
+export function formatDateTime(iso: string | null | undefined): string {
+  return iso ? DATE_TIME.format(new Date(iso)) : "—";
+}
+
+export function formatPercent(share: number): string {
+  return `${Math.round(share * 100)}%`;
+}
+
+/** A Gmail search for everything from one sender, in the browser. */
+export function gmailSearchUrl(query: string): string {
+  return `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(query)}`;
+}

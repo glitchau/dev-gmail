@@ -1,0 +1,281 @@
+"""The analysis (from synced metadata only) and the one action of phase 2: bin a sender's mail."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import Integer, case, delete, extract, func, select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.gmail import sync
+from app.gmail.client import GmailApiError
+from app.gmail.parse import unsubscribe_link
+from app.models import AuthSession, GmailAccount, Message
+from app.security.sessions import audit, require_admin
+
+router = APIRouter(tags=["analysis"])
+Db = Annotated[Session, Depends(get_db)]
+Admin = Annotated[AuthSession, Depends(require_admin)]
+
+
+class Bucket(BaseModel):
+    key: str
+    count: int
+    bytes: int
+
+
+class SummaryOut(BaseModel):
+    messages: int
+    bytes: int
+    unread: int
+    with_attachments: int
+    oldest: datetime | None
+    newest: datetime | None
+    by_category: list[Bucket]
+    by_year: list[Bucket]
+
+
+class SenderRow(BaseModel):
+    key: str
+    name: str
+    count: int
+    bytes: int
+    unread: int
+    unread_share: float
+    last_received: datetime
+    last_read: datetime | None
+    unsubscribe_url: str | None
+
+
+class LargeRow(BaseModel):
+    gmail_id: str
+    from_name: str
+    from_email: str
+    subject: str
+    received_at: datetime
+    size_bytes: int
+    has_attachments: bool
+
+
+class SenderIn(BaseModel):
+    from_email: str = Field(min_length=3, max_length=320)
+
+
+class BinIn(SenderIn):
+    expected_count: int = Field(ge=1)
+
+
+class BinPreviewOut(BaseModel):
+    count: int
+    bytes: int
+    starred_kept: int
+
+
+class BinOut(BaseModel):
+    binned: int
+    bytes: int
+    failed: int
+
+
+def _sum(column) -> object:
+    return func.coalesce(func.sum(column), 0)
+
+
+@router.get("/analysis/summary", response_model=SummaryOut)
+def summary(_: Admin, db: Db) -> SummaryOut:
+    total = db.execute(
+        select(
+            func.count(),
+            _sum(Message.size_bytes),
+            _sum(case((Message.is_unread, 1), else_=0)),
+            _sum(case((Message.has_attachments, 1), else_=0)),
+            func.min(Message.received_at),
+            func.max(Message.received_at),
+        ).select_from(Message)
+    ).one()
+    categories = db.execute(
+        select(Message.category, func.count(), _sum(Message.size_bytes))
+        .group_by(Message.category)
+        .order_by(func.sum(Message.size_bytes).desc())
+    ).all()
+    year = extract("year", Message.received_at).cast(Integer)
+    years = db.execute(
+        select(year, func.count(), _sum(Message.size_bytes)).group_by(year).order_by(year)
+    ).all()
+    return SummaryOut(
+        messages=total[0],
+        bytes=int(total[1]),
+        unread=int(total[2]),
+        with_attachments=int(total[3]),
+        oldest=total[4],
+        newest=total[5],
+        by_category=[Bucket(key=c, count=n, bytes=int(b)) for c, n, b in categories],
+        by_year=[Bucket(key=str(y), count=n, bytes=int(b)) for y, n, b in years],
+    )
+
+
+def _sender_rows(
+    db: Session,
+    group: Literal["sender", "domain"],
+    sort: Literal["count", "bytes", "unread"],
+    search: str,
+    limit: int,
+    min_count: int = 1,
+    min_unread_share: float = 0.0,
+    unsubscribe_only: bool = False,
+) -> list[SenderRow]:
+    key = Message.from_email if group == "sender" else Message.from_domain
+    count = func.count()
+    unread = _sum(case((Message.is_unread, 1), else_=0))
+    size = _sum(Message.size_bytes)
+    share = unread.cast(Integer) * 1.0 / count
+    query = (
+        select(
+            key,
+            func.max(Message.from_name),
+            count,
+            size,
+            unread,
+            func.max(Message.received_at),
+            func.max(case((Message.is_unread.is_(False), Message.received_at))),
+            func.max(Message.list_unsubscribe),
+        )
+        .where(key != "")
+        .group_by(key)
+        .having(count >= min_count)
+    )
+    if search:
+        like = f"%{search.lower()}%"
+        query = query.where((Message.from_email.ilike(like)) | (Message.from_name.ilike(like)))
+    if min_unread_share > 0:
+        query = query.having(share >= min_unread_share)
+    if unsubscribe_only:
+        query = query.having(func.max(Message.list_unsubscribe).is_not(None))
+    order = {"count": count, "bytes": size, "unread": unread}[sort]
+    query = query.order_by(order.desc(), key).limit(limit)
+    return [
+        SenderRow(
+            key=k,
+            name=name or "",
+            count=n,
+            bytes=int(b),
+            unread=int(u),
+            unread_share=round(int(u) / n, 3) if n else 0.0,
+            last_received=last,
+            last_read=last_read,
+            unsubscribe_url=unsubscribe_link(unsub) if group == "sender" else None,
+        )
+        for k, name, n, b, u, last, last_read, unsub in db.execute(query).all()
+    ]
+
+
+@router.get("/analysis/senders", response_model=list[SenderRow])
+def senders(
+    _: Admin,
+    db: Db,
+    group: Literal["sender", "domain"] = "sender",
+    sort: Literal["count", "bytes", "unread"] = "count",
+    q: str = Query("", max_length=100),
+    limit: int = Query(50, ge=1, le=200),
+) -> list[SenderRow]:
+    """Who sends the most (or the biggest), with how much of it is still unread."""
+    return _sender_rows(db, group, sort, q.strip(), limit)
+
+
+@router.get("/analysis/unsubscribe", response_model=list[SenderRow])
+def unsubscribe_candidates(
+    _: Admin,
+    db: Db,
+    min_count: int = Query(5, ge=1),
+    min_unread_share: float = Query(0.8, ge=0, le=1),
+    limit: int = Query(50, ge=1, le=200),
+) -> list[SenderRow]:
+    """Senders offering an unsubscribe link whose mail mostly stays unread (D-011)."""
+    return _sender_rows(
+        db, "sender", "count", "", limit, min_count, min_unread_share, unsubscribe_only=True
+    )
+
+
+@router.get("/analysis/largest", response_model=list[LargeRow])
+def largest(_: Admin, db: Db, limit: int = Query(50, ge=1, le=200)) -> list[LargeRow]:
+    rows = db.scalars(select(Message).order_by(Message.size_bytes.desc()).limit(limit)).all()
+    return [
+        LargeRow(
+            gmail_id=m.gmail_id,
+            from_name=m.from_name,
+            from_email=m.from_email,
+            subject=m.subject,
+            received_at=m.received_at,
+            size_bytes=m.size_bytes,
+            has_attachments=m.has_attachments,
+        )
+        for m in rows
+    ]
+
+
+def _sender_messages(db: Session, from_email: str) -> tuple[list[tuple[str, int]], int]:
+    """(gmail_id, size) of the sender's mail that may be binned, and how many starred are kept."""
+    address = from_email.strip().lower()
+    rows = db.execute(
+        select(Message.gmail_id, Message.size_bytes, Message.is_starred).where(
+            Message.from_email == address
+        )
+    ).all()
+    keep = sum(1 for _, _, starred in rows if starred)
+    return [(i, s) for i, s, starred in rows if not starred], keep
+
+
+@router.post("/actions/bin-sender/preview", response_model=BinPreviewOut)
+def bin_sender_preview(body: SenderIn, _: Admin, db: Db) -> BinPreviewOut:
+    targets, kept = _sender_messages(db, body.from_email)
+    return BinPreviewOut(count=len(targets), bytes=sum(s for _, s in targets), starred_kept=kept)
+
+
+@router.post("/actions/bin-sender", response_model=BinOut)
+def bin_sender(body: BinIn, request: Request, session: Admin, db: Db) -> BinOut:
+    """Move every (unstarred) email from one sender to Gmail's Bin (D-004, D-012)."""
+    account = db.scalar(select(GmailAccount))
+    if account is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Connect Gmail first.")
+    if sync.is_running():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Wait for the sync to finish.")
+    targets, _ = _sender_messages(db, body.from_email)
+    if len(targets) != body.expected_count:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The count changed since the preview. Look again, then confirm.",
+        )
+    client = sync.make_client(account)
+
+    def trash(item: tuple[str, int]) -> tuple[str, int, bool]:
+        try:
+            client.trash(item[0])
+            return item[0], item[1], True
+        except GmailApiError as exc:
+            return item[0], item[1], exc.status == 404  # already gone counts as done
+
+    with ThreadPoolExecutor(max_workers=max(1, get_settings().gmail_concurrency)) as pool:
+        results = list(pool.map(trash, targets))
+    done = [(i, s) for i, s, ok in results if ok]
+    for start in range(0, len(done), 1000):
+        db.execute(
+            delete(Message).where(Message.gmail_id.in_([i for i, _ in done[start : start + 1000]]))
+        )
+    freed = sum(s for _, s in done)
+    audit(
+        db,
+        "gmail.bin_sender",
+        request,
+        session.user.username,
+        sender=body.from_email.strip().lower(),
+        binned=len(done),
+        failed=len(results) - len(done),
+        bytes=freed,
+        gmail_ids=[i for i, _ in done],
+    )
+    db.commit()
+    return BinOut(binned=len(done), bytes=freed, failed=len(results) - len(done))

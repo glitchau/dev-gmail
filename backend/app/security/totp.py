@@ -1,6 +1,5 @@
 """Authenticator-app codes (TOTP, RFC 6238): 6 digits, 30-second steps, one step of drift."""
 
-import base64
 import hmac
 import time
 
@@ -20,9 +19,14 @@ def provisioning_uri(secret: str, username: str) -> str:
 
 
 def qr_data_uri(uri: str) -> str:
-    """The otpauth:// URI as an SVG QR code, ready for an <img src>."""
-    svg = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#0f172a", light="#ffffff")
-    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    """The otpauth:// URI as an SVG QR code, ready for an <img src>.
+
+    It must be a standalone SVG with its xmlns: browsers draw nothing for an SVG image without it
+    (the first version used svg_inline, which omits it).
+    """
+    return segno.make(uri, error="m").svg_data_uri(
+        scale=5, border=2, dark="#0f172a", light="#ffffff"
+    )
 
 
 def matching_step(secret: str, code: str, now: float | None = None) -> int | None:
