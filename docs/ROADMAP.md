@@ -140,3 +140,9 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
       `test_ai_categories_pause_for_a_time_until_resumed_or_outside_hours`)
 - Looked at in a browser with made-up data (queue paused with three tasks, reorder, Settings,
   next rule run)
+
+## After phase 6: rule run progress (done, 2026-11-18)
+
+- [x] Rule runs show their total and progress while they work; a run cut short by a restart is
+      recorded (D-037; `backend/tests/test_rules.py` `test_a_run_saves_its_progress_as_it_goes`,
+      `test_a_run_cut_short_by_a_restart_is_recorded`)

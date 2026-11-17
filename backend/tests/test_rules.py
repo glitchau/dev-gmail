@@ -235,6 +235,37 @@ def test_an_old_preview_cannot_approve(client, signed_in, mailbox):
 # --- runs ------------------------------------------------------------------------------------
 
 
+def test_a_run_saves_its_progress_as_it_goes(client, signed_in, mailbox, monkeypatch):
+    """D-037: the total once the search is done, then the counts after every chunk."""
+    rule = create(client, signed_in)
+    preview_and_approve(client, signed_in, rule["id"])
+    monkeypatch.setattr(engine, "CHUNK", 1)
+    seen = []
+    trash = mailbox.trash
+
+    def trash_and_look(message_id: str) -> None:
+        trash(message_id)
+        job = next(j for j in client.get("/api/jobs").json()["jobs"] if j["kind"] == "rule")
+        seen.append((job["status"], job["total"], job["done"]))
+
+    monkeypatch.setattr(mailbox, "trash", trash_and_look)
+    run(client, signed_in, rule["id"])
+    assert seen == [("running", 2, 0), ("running", 2, 1)]  # what the jobs list showed
+    done = last_run(rule["id"])
+    assert (done.status, done.acted, done.bytes) == ("done", 2, 20_000)
+
+
+def test_a_run_cut_short_by_a_restart_is_recorded(client, signed_in, mailbox):
+    rule = create(client, signed_in)
+    with get_sessionmaker()() as db:
+        db.add(RuleRun(rule_id=rule["id"], trigger="schedule", status="running",
+                       definition_hash="x", query="q"))  # fmt: skip
+        db.commit()
+    engine.reset_interrupted()
+    stuck = last_run(rule["id"])
+    assert stuck.status == "error" and "restart" in stuck.error
+
+
 def test_run_bins_what_matches_and_records_it(client, signed_in, mailbox):
     rule = create(client, signed_in)
     preview_and_approve(client, signed_in, rule["id"])

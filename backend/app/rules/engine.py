@@ -25,6 +25,7 @@ from app.rules.definition import RuleDefinition, build_query
 log = logging.getLogger(__name__)
 CAP = 500
 SAMPLE = 25
+CHUNK = 200  # emails acted on between progress saves
 
 
 def _now() -> datetime:
@@ -123,7 +124,11 @@ def preview(db: Session, rule: Rule, client: GmailClient) -> RuleRun:
 def execute(
     db: Session, rule: Rule, client: GmailClient, trigger: str, allow_up_to: int | None = None
 ) -> RuleRun:
-    """Run an approved rule. allow_up_to: the owner approved a run this large (else CAP)."""
+    """Run an approved rule. allow_up_to: the owner approved a run this large (else CAP).
+
+    Progress is saved as it goes (D-037): the number matched once the search is done, then
+    what was done, skipped and failed after every chunk, so the jobs list can show it.
+    """
     if not rule.approved:
         raise ValueError("The rule needs a preview and approval first.")
     defn = _definition(rule)
@@ -140,6 +145,7 @@ def execute(
     try:
         ids = _still_to_do(db, defn, list(client.list_ids(query)))
         run.matched = len(ids)
+        db.commit()
         limit = max(allow_up_to or CAP, CAP)
         if len(ids) > limit:
             run.status = "needs_approval"
@@ -165,6 +171,28 @@ def execute(
 def _act(
     db: Session, run: RuleRun, defn: RuleDefinition, client: GmailClient, ids: list[str]
 ) -> None:
+    """Act on `ids` a chunk at a time, saving the run's counts after each chunk."""
+    label = store.label_id(client, defn.label_name) if ids and "label" in defn.actions else None
+    for start in range(0, len(ids), CHUNK):
+        stopped = _act_chunk(db, run, defn, client, ids[start : start + CHUNK], label)
+        db.commit()
+        if stopped:  # the disk is nearly full: the rest wait for the next run
+            run.error = stopped
+            run.skipped += len(ids) - min(len(ids), start + CHUNK)
+            break
+    run.status = "partial" if run.failed or run.error else "done"
+
+
+def _act_chunk(
+    db: Session,
+    run: RuleRun,
+    defn: RuleDefinition,
+    client: GmailClient,
+    ids: list[str],
+    label: str | None,
+) -> str | None:
+    """One chunk: re-read labels, skip what must be left alone, act, record. Returns why the
+    run must stop early, if it must."""
     rows: list[dict] = []
     for message in _fetch(client, ids):
         row = parse_metadata(message) if message else None
@@ -178,7 +206,10 @@ def _act(
 
     done: list[dict] = []
     failed: list[dict] = []
-    if "archive" in defn.actions:
+    stopped = None
+    if not rows:
+        pass
+    elif "archive" in defn.actions:
         result = store.archive_many(
             db, client, rows, defn.archive_mode, defn.label_name, source="rule",
             rule_run_id=run.id,
@@ -186,8 +217,8 @@ def _act(
         done = [o.row for o in result.done]
         failed = [o.row for o in result.failed]
         run.skipped += len(result.gone)
-        run.error = result.stopped
-        if result.stopped:  # the disk is nearly full: the rest wait for the next run
+        stopped = result.stopped
+        if stopped:
             handled = {o.row["gmail_id"] for o in result.outcomes}
             run.skipped += sum(1 for r in rows if r["gmail_id"] not in handled)
     elif "trash" in defn.actions:
@@ -203,33 +234,27 @@ def _act(
             for row, ok in pool.map(trash, rows):
                 (done if ok else failed).append(row)
         gone = [r["gmail_id"] for r in done]
-        for start in range(0, len(gone), 1000):
-            db.execute(delete(Message).where(Message.gmail_id.in_(gone[start : start + 1000])))
-    elif rows:
-        add, remove = [], []
-        if "label" in defn.actions:
-            add.append(store.label_id(client, defn.label_name))
-        if "mark_read" in defn.actions:
-            remove.append("UNREAD")
-        if "remove_inbox" in defn.actions:
-            remove.append("INBOX")
-        for start in range(0, len(rows), 1000):
-            chunk = rows[start : start + 1000]
-            try:
-                client.batch_modify([r["gmail_id"] for r in chunk], add, remove)
-                done.extend(chunk)
-            except GmailApiError:
-                failed.extend(chunk)
+        if gone:
+            db.execute(delete(Message).where(Message.gmail_id.in_(gone)))
+    else:
+        add = [label] if label else []
+        remove = [a for k, a in (("mark_read", "UNREAD"), ("remove_inbox", "INBOX"))
+                  if k in defn.actions]  # fmt: skip
+        try:
+            client.batch_modify([r["gmail_id"] for r in rows], add, remove)
+            done = rows
+        except GmailApiError:
+            failed = rows
         _update_local(db, done, add, remove)
 
     for row in done:
         db.add(_item(run, row, "done"))
     for row in failed:
         db.add(_item(run, row, "failed"))
-    run.acted = len(done)
-    run.failed = len(failed)
-    run.bytes = sum(r["size_bytes"] for r in done)
-    run.status = "partial" if failed or run.error else "done"
+    run.acted += len(done)
+    run.failed += len(failed)
+    run.bytes += sum(r["size_bytes"] for r in done)
+    return stopped
 
 
 def _update_local(db: Session, rows: list[dict], add: list[str], remove: list[str]) -> None:
@@ -259,3 +284,15 @@ def run_scheduled(db: Session, client: GmailClient) -> list[RuleRun]:
         if rule.approved:
             runs.append(execute(db, rule, client, "schedule"))
     return runs
+
+
+def reset_interrupted() -> None:
+    """At start: a run that was going when the process stopped is recorded as interrupted."""
+    from app.db import get_sessionmaker  # noqa: PLC0415
+
+    with get_sessionmaker()() as db:
+        for run in db.scalars(select(RuleRun).where(RuleRun.status == "running")):
+            run.status = "error"
+            run.error = "Interrupted by a restart. What was done stays done; run it again."
+            run.finished_at = _now()
+        db.commit()

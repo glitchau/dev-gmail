@@ -244,6 +244,8 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   rule's `next_run_at`.
 - **AI pause (D-036):** `preferences.ai_paused` / `ai_paused_until` / the hours window;
   `/api/worker/claim` answers no emails (and `paused`) while any applies, so the worker idles.
+- **Rule runs (D-037)** save `matched` once the search is done and their counts after every
+  chunk of 200 (`engine.CHUNK`); `engine.reset_interrupted` marks a run cut short by a restart.
 - **Stats** add up the audit events of finished work (`rule.run`, `mail.action`,
   `gmail.bin_sender`: their counts and bytes) and the `archived_messages` table. Archiving is
   counted only from the archive, so a rule or job that archives is not counted twice. Months

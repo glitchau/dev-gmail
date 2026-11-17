@@ -32,6 +32,7 @@ from app.gmail.client import GmailApiError
 from app.gmail.oauth import OAuthError
 from app.mail import actions as mail_actions
 from app.mail import reader
+from app.rules import engine as rule_engine
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
@@ -62,6 +63,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     stop = threading.Event()
     archive_jobs.reset_interrupted()
     mail_actions.reset_interrupted()
+    rule_engine.reset_interrupted()
     reader.clear()
     tasks.reset_interrupted()
     threading.Thread(
