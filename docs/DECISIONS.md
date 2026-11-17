@@ -435,3 +435,13 @@ entry: Date, Context, Options considered, Decision, Consequences.
   the server gives the worker no emails (`paused` in the claim says why), so the worker on the PC
   just idles and nothing on the PC changes. A pause comes on top of the hours. Logged as
   `categories.paused`, `categories.resumed`, `categories.hours`.
+
+## D-037: Rule runs save their progress
+- Date: 2026-11-18
+- Context: a long rule run showed "0 done" the whole time: a run searched, read every match,
+  acted on all of them and only then saved its counts.
+- Decision: a run saves how many matched as soon as the search is done, then works in chunks
+  of 200 (labels re-read, act, record), saving done / skipped / failed / space after each, as
+  one-off actions do (D-028). The jobs list and header show its progress and time left. A run
+  that was going when the app restarted is recorded as interrupted (what it did stays done)
+  instead of showing "running" for ever.

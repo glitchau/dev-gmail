@@ -114,7 +114,8 @@ def _rule(run: RuleRun, rule: Rule) -> JobItem:
     how = "scheduled run" if run.trigger == "schedule" else "run now"
     return JobItem(
         kind="rule", id=run.id, title=f"Rule “{rule.name}”", detail=how, status=run.status,
-        total=run.matched if run.status != "running" else None, done=run.acted,
+        # matched is saved once the search is done (D-037); 0 until then.
+        total=run.matched if run.status != "running" or run.matched else None, done=run.acted,
         skipped=run.skipped, failed=run.failed, bytes=run.bytes, error=run.error,
         started_at=run.started_at, finished_at=run.finished_at, can_stop=False,
         stop_requested=False,
