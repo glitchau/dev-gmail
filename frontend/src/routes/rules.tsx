@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Lightbulb, LoaderCircle, Plus, Sparkles, Workflow } from "lucide-react";
+import { Clock, Lightbulb, LoaderCircle, Plus, Sparkles, Workflow } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 
 import { Badge, Card } from "@/components/ui";
@@ -9,11 +9,13 @@ import {
   ACTION_LABEL,
   ARCHIVE_MODE_LABEL,
   RUN_STATUS_LABEL,
+  nextRunText,
   ruleState,
   STATE_LABEL,
   type RuleState,
 } from "@/lib/rules";
-import { formatBytes, formatDateTime, formatNumber } from "@/lib/utils";
+import { formatBytes, formatDateTime, formatInterval, formatNumber, formatWhen } from "@/lib/utils";
+import { useGmailStatus } from "@/lib/gmail";
 
 const STATE_TONE: Record<RuleState, "neutral" | "accent" | "success" | "warning"> = {
   draft: "neutral",
@@ -97,6 +99,12 @@ function RuleCard({ rule }: { rule: Rule }) {
         <code className="block truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
           {rule.query}
         </code>
+        {nextRunText(rule) && (
+          <p className="flex items-center gap-1.5 text-sm">
+            <Clock className="size-3.5 text-muted-foreground" />
+            {nextRunText(rule)}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">
           {rule.stats.runs === 0 ? (
             "Not run yet."
@@ -118,6 +126,7 @@ function RuleCard({ rule }: { rule: Rule }) {
 
 export function RulesPage() {
   const rules = useQuery({ queryKey: ["rules"], queryFn: () => api.get<Rule[]>("/rules") });
+  const gmail = useGmailStatus();
   const templates = useQuery({
     queryKey: ["rule-templates"],
     queryFn: () => api.get<RuleTemplate[]>("/rules/templates"),
@@ -130,9 +139,21 @@ export function RulesPage() {
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Rules</h2>
           <p className="text-sm text-muted-foreground">
-            Approved rules run every day after the sync. Each new or changed rule needs a preview
-            and your approval first; a run never touches starred mail or more than 500 emails
-            without asking.
+            Approved rules run after every scheduled sync
+            {gmail.data && (
+              <>
+                {" "}
+                ({formatInterval(gmail.data.sync_interval_hours)}
+                {gmail.data.next_sync_at ? `; next ${formatWhen(gmail.data.next_sync_at)}` : ""};
+                change it in{" "}
+                <Link to="/settings" className="text-primary underline-offset-4 hover:underline">
+                  Settings
+                </Link>
+                )
+              </>
+            )}
+            . Each new or changed rule needs a preview and your approval first; a run never touches
+            starred mail or more than 500 emails without asking.
           </p>
         </div>
         <Link

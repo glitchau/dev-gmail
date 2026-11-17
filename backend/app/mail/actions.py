@@ -31,8 +31,10 @@ def run_job(job_id: int) -> None:
     with get_sessionmaker()() as db:
         job = db.get(ActionJob, job_id)
         account = db.scalar(select(GmailAccount))
-        if job is None:
-            return
+        if job is None or job.status not in ("queued", "running"):
+            return  # cancelled while it waited in the queue (D-034)
+        job.status, job.started_at = "running", datetime.now(UTC)
+        db.commit()
         try:
             if account is None:
                 raise store.ArchiveError("Gmail isn't connected.")
@@ -143,6 +145,7 @@ def _act(db, client, pool, job: ActionJob, rows: list[dict], label: str | None) 
 
 def reset_interrupted() -> None:
     with get_sessionmaker()() as db:
+        # Queued ones stay queued: the task queue starts them again (D-034).
         for job in db.scalars(select(ActionJob).where(ActionJob.status == "running")):
             job.status = "error"
             job.error = "Interrupted by a restart. Run it again; what was done stays done."

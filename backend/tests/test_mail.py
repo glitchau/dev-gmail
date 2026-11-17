@@ -4,7 +4,6 @@ import pyotp
 import pytest
 from sqlalchemy import select
 
-from app.api import mail as mail_api
 from app.categories import service
 from app.config import get_settings
 from app.db import get_sessionmaker
@@ -73,7 +72,6 @@ def mailbox(monkeypatch):
     fake = FakeGmail(messages)
     fake.raw = {m["id"]: sample_eml(m["payload"]["headers"][1]["value"]) for m in messages}
     monkeypatch.setattr(sync, "make_client", lambda account: fake)
-    monkeypatch.setattr(mail_api, "_background", lambda: False)
     with get_sessionmaker()() as db:
         db.add(
             GmailAccount(

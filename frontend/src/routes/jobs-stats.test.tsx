@@ -43,6 +43,9 @@ const job = (extra: Partial<JobItem> = {}): JobItem => ({
   can_stop: true,
   stop_requested: false,
   frees_space: true,
+  queue_id: null,
+  place: null,
+  ahead: null,
   ...extra,
 });
 

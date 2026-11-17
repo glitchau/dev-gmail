@@ -1,4 +1,5 @@
 import type { ArchiveMode, Rule, RuleAction, RuleDefinition, RunStatus } from "./api";
+import { formatWhen } from "./utils";
 
 export const ACTION_LABEL: Record<RuleAction, string> = {
   trash: "Move to Bin",
@@ -58,7 +59,7 @@ export function ruleState(rule: Rule): RuleState {
 
 export const STATE_LABEL: Record<RuleState, string> = {
   draft: "Needs preview and approval",
-  active: "Active, runs daily",
+  active: "Active",
   paused: "Paused",
   waiting: "Waiting for you",
 };
@@ -69,4 +70,15 @@ export function parseSenders(text: string): string[] {
     .split(/[\s,;]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/** When the rule next runs on its own (D-035), in a sentence; null for a draft. */
+export function nextRunText(rule: Rule, now = new Date()): string | null {
+  if (!rule.approved) return null;
+  if (rule.run_queued) return "Run now is waiting in the queue.";
+  if (!rule.enabled) return "Paused: it won't run on its own.";
+  if (!rule.next_run_at) return "Automatic runs are off: the sync frequency in Settings is Off.";
+  if (new Date(rule.next_run_at).getTime() - now.getTime() < 90_000)
+    return "Next run: after the sync that is starting now.";
+  return `Next run: ${formatWhen(rule.next_run_at, now)}, after the sync.`;
 }

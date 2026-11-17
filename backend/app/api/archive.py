@@ -15,6 +15,7 @@ from sqlalchemy import Select, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from app import tasks
 from app.archive import jobs, render, store
 from app.config import get_settings
 from app.db import get_db
@@ -133,6 +134,8 @@ class JobOut(BaseModel):
     error: str | None
     started_at: datetime
     finished_at: datetime | None
+    # While it waits in the queue (D-034): how many tasks run before it.
+    ahead: int | None = None
 
 
 class ArchivedOut(BaseModel):
@@ -194,8 +197,11 @@ def _account(db: Session) -> GmailAccount:
     return account
 
 
-def _job_out(job: ArchiveJob) -> JobOut:
+def _job_out(job: ArchiveJob, db: Session | None = None) -> JobOut:
     return JobOut(
+        ahead=tasks.place(db, "archive", job.id)[1]
+        if db is not None and job.status == "queued"
+        else None,
         id=job.id,
         status=job.status,
         mode=job.mode,
@@ -229,11 +235,6 @@ def _archived_out(a: ArchivedMessage) -> dict:
         "gmail_action": a.gmail_action,
         "restored_at": a.restored_at,
     }
-
-
-def _background() -> bool:
-    """Archive jobs go to a background thread (tests run them inline)."""
-    return True
 
 
 # --- summary and picking ----------------------------------------------------------------------
@@ -356,10 +357,6 @@ def search(body: SearchIn, _: Admin, db: Db) -> SearchOut:
 def start_job(body: JobIn, request: Request, session: Admin, db: Db) -> JobOut:
     """Archive the picked emails in the background, then apply the mode to each Gmail copy."""
     _account(db)
-    if sync.is_running():
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A sync, rule or archive job is running. Try again shortly."
-        )
     job = ArchiveJob(
         created_by=session.user.username,
         query=body.query.strip(),
@@ -367,10 +364,15 @@ def start_job(body: JobIn, request: Request, session: Admin, db: Db) -> JobOut:
         label_name=body.label_name,
         gmail_ids=body.ids,
         requested=len(body.ids),
-        status="running",
+        status="queued",
     )
     db.add(job)
     db.flush()
+    then = {"bin": "then bin", "keep": "keep in Gmail", "label": "then label"}[body.mode]
+    tasks.enqueue(
+        db, "archive", f"Archive, {then}", job.query or f"{len(body.ids)} picked",
+        {"job_id": job.id}, session.user.username,
+    )  # fmt: skip
     audit(
         db,
         "archive.requested",
@@ -381,22 +383,15 @@ def start_job(body: JobIn, request: Request, session: Admin, db: Db) -> JobOut:
         mode=body.mode,
     )
     db.commit()
-    job_id = job.id
-    if not sync.run_exclusive(lambda: jobs.run_job(job_id), _background(), "archive-job"):
-        job.status = "error"
-        job.error = "Another mailbox job was running."
-        db.commit()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A sync, rule or archive job is running. Try again shortly."
-        )
+    tasks.kick()
     db.refresh(job)
-    return _job_out(job)
+    return _job_out(job, db)
 
 
 @router.get("/archive/jobs", response_model=list[JobOut])
 def list_jobs(_: Admin, db: Db, limit: int = Query(10, ge=1, le=50)) -> list[JobOut]:
     return [
-        _job_out(j)
+        _job_out(j, db)
         for j in db.scalars(select(ArchiveJob).order_by(ArchiveJob.id.desc()).limit(limit))
     ]
 
@@ -406,7 +401,7 @@ def get_job(job_id: int, _: Admin, db: Db) -> JobOut:
     job = db.get(ArchiveJob, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job.")
-    return _job_out(job)
+    return _job_out(job, db)
 
 
 # --- browsing ---------------------------------------------------------------------------------

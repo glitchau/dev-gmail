@@ -8,15 +8,16 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app import preferences, tasks
 from app.config import get_settings
 from app.db import get_db
 from app.gmail import oauth, sync
 from app.gmail.client import GmailApiError, GmailClient
-from app.models import AuthSession, GmailAccount, Message, OAuthState
+from app.models import AuthSession, GmailAccount, Message, OAuthState, QueuedTask
 from app.security import crypto
 from app.security.sessions import audit, require_admin
 
@@ -44,7 +45,13 @@ class StatusOut(BaseModel):
     email: str | None = None
     connected_at: datetime | None = None
     messages: int = 0
+    # Hours between scheduled syncs, each followed by the rules; 0 = off (D-035).
     sync_interval_hours: int
+    sync_interval_choices: list[int] = list(preferences.SYNC_CHOICES)
+    # When the next scheduled sync (and so the next rule run) is due; None when off.
+    next_sync_at: datetime | None = None
+    # A sync is waiting in the queue (D-034).
+    sync_queued: bool = False
     sync: SyncOut | None = None
 
 
@@ -54,6 +61,23 @@ class StartOut(BaseModel):
 
 class SyncIn(BaseModel):
     full: bool = False
+
+
+class SyncStartOut(BaseModel):
+    started: bool
+    queued: bool = False
+    ahead: int | None = None
+
+
+class ScheduleIn(BaseModel):
+    sync_interval_hours: int
+
+    @field_validator("sync_interval_hours")
+    @classmethod
+    def _choice(cls, value: int) -> int:
+        if value not in preferences.SYNC_CHOICES:
+            raise ValueError(f"choose one of {preferences.SYNC_CHOICES}")
+        return value
 
 
 def _hash(value: str) -> str:
@@ -68,11 +92,12 @@ def _redirect_uri(request: Request) -> str:
 def get_status(db: Session) -> StatusOut:
     s = get_settings()
     account = db.scalar(select(GmailAccount))
+    interval = preferences.sync_interval_hours(db)
     if account is None:
         return StatusOut(
             configured=s.gmail_configured,
             connected=False,
-            sync_interval_hours=s.sync_interval_hours,
+            sync_interval_hours=interval,
         )
     return StatusOut(
         configured=s.gmail_configured,
@@ -80,7 +105,9 @@ def get_status(db: Session) -> StatusOut:
         email=account.email,
         connected_at=account.connected_at,
         messages=db.scalar(select(func.count()).select_from(Message)) or 0,
-        sync_interval_hours=s.sync_interval_hours,
+        sync_interval_hours=interval,
+        next_sync_at=preferences.next_sync_at(db, account),
+        sync_queued=any(t.kind == "sync" for t in tasks.waiting(db)),
         sync=SyncOut(
             state=account.sync_state,  # type: ignore[arg-type]
             kind=account.sync_kind,
@@ -193,30 +220,50 @@ def oauth_callback(
     account.scopes = granted
     account.connected_at = datetime.now(UTC)
     audit(db, "gmail.connected", request, record.created_by, email=email)
+    tasks.enqueue_sync(db, full=account.history_id is None, run_rules=False,
+                       created_by=record.created_by)  # fmt: skip
     db.commit()
-    sync.start_sync("full" if account.history_id is None else "auto")
+    tasks.kick()
     return _back(gmail="connected")
 
 
-@router.post("/sync", status_code=status.HTTP_202_ACCEPTED)
-def sync_now(body: SyncIn, request: Request, session: Admin, db: Db) -> dict:
+@router.post("/sync", status_code=status.HTTP_202_ACCEPTED, response_model=SyncStartOut)
+def sync_now(body: SyncIn, request: Request, session: Admin, db: Db) -> SyncStartOut:
+    """Sync now, or as soon as the queue gets to it (D-034). One waiting sync at most."""
     if db.scalar(select(GmailAccount)) is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Connect Gmail first.")
-    if not sync.start_sync("full" if body.full else "auto"):
-        raise HTTPException(status.HTTP_409_CONFLICT, "A sync is already running.")
+    task = tasks.enqueue_sync(db, full=body.full, run_rules=False,
+                              created_by=session.user.username)  # fmt: skip
     audit(db, "gmail.sync_started", request, session.user.username, full=body.full)
     db.commit()
-    return {"started": True}
+    task_id = task.id
+    tasks.kick()
+    db.expire_all()
+    task = db.get(QueuedTask, task_id)
+    if task is not None and task.status == "queued":
+        return SyncStartOut(started=True, queued=True, ahead=tasks.ahead_of(db, task))
+    return SyncStartOut(started=True)
+
+
+@router.put("/schedule", response_model=StatusOut)
+def set_schedule(body: ScheduleIn, request: Request, session: Admin, db: Db) -> StatusOut:
+    """How often to sync on its own (and run the rules after), or off (D-035)."""
+    preferences.get(db).sync_interval_hours = body.sync_interval_hours
+    audit(db, "gmail.schedule", request, session.user.username,
+          sync_interval_hours=body.sync_interval_hours)  # fmt: skip
+    db.commit()
+    return get_status(db)
 
 
 @router.post("/disconnect", status_code=status.HTTP_204_NO_CONTENT)
 def disconnect(request: Request, session: Admin, db: Db) -> None:
     """Forget the token (and tell Google) and the synced metadata. The archive stays."""
     if sync.is_running():
-        raise HTTPException(status.HTTP_409_CONFLICT, "Wait for the sync to finish.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Wait for the running task to finish.")
     account = db.scalar(select(GmailAccount))
     if account is None:
         return
+    tasks.cancel_all(db)  # nothing waiting can run without Gmail
     oauth.revoke(crypto.decrypt(account.refresh_token_enc))
     db.execute(delete(Message))
     db.delete(account)

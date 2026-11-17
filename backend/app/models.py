@@ -448,3 +448,53 @@ class ActionJob(Base):
         DateTime(timezone=True), default=utcnow, index=True
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Preferences(Base):
+    """The owner's choices made in the site (one row, id 1): the queue, the sync frequency, the
+    AI categories' pause and hours (D-034 to D-036)."""
+
+    __tablename__ = "preferences"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Nothing new starts from the queue while paused; a running task finishes (D-034).
+    queue_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Hours between scheduled syncs (each followed by the rules); 0 = off.
+    # None: SYNC_INTERVAL_HOURS until the owner picks one.
+    sync_interval_hours: Mapped[int | None] = mapped_column(Integer)
+    # AI categories (D-036): paused until resumed, or until a moment.
+    ai_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    ai_paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Only categorise between these local times (minutes after midnight) in this time zone.
+    ai_window_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    ai_window_start: Mapped[int] = mapped_column(Integer, default=22 * 60)
+    ai_window_end: Mapped[int] = mapped_column(Integer, default=7 * 60)
+    ai_window_tz: Mapped[str] = mapped_column(String(64), default="UTC")
+
+
+class QueuedTask(Base):
+    """A mailbox task waiting its turn (D-034): syncs, one-off actions, archive jobs, rule runs.
+
+    One runs at a time, lowest position first. The work itself is recorded where it always was
+    (gmail_accounts, action_jobs, archive_jobs, rule_runs); this row is only its place in line.
+    """
+
+    __tablename__ = "queued_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # sync | action | archive | rule
+    kind: Mapped[str] = mapped_column(String(16))
+    # queued | running | done | cancelled | failed
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    position: Mapped[int] = mapped_column(Integer, index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    # sync: {full, run_rules}; action / archive: {job_id}; rule: {rule_id, allow_up_to}
+    params: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=dict
+    )
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)

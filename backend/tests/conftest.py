@@ -69,6 +69,14 @@ def clean_tables() -> Iterator[None]:
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
 
 
+@pytest.fixture(autouse=True)
+def inline_queue(monkeypatch) -> None:
+    """Queued tasks (D-034) run as soon as they are queued, in the request."""
+    from app import tasks  # noqa: PLC0415
+
+    monkeypatch.setattr(tasks, "INLINE", True)
+
+
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(create_app())

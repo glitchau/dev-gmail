@@ -72,6 +72,13 @@ It restarts by itself (up to 10 times, a minute apart) if it stops. Its log is
 - The model's "how sure" is its own estimate: treat 90% as "clearly", not as a measured rate.
   Preview a rule before approving it.
 
+## 6. Pausing it
+
+Settings › AI categories can pause it for an hour, until 7:00, or until you resume, and can
+limit it to set hours (for example 22:00 to 07:00, so the GPU is free in the day). While paused
+the site gives the worker no emails, so it just waits (it asks every few minutes); nothing on
+the PC needs changing, and it carries on by itself when the pause ends (D-036).
+
 ## Troubleshooting
 
 | What you see | What to do |

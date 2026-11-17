@@ -1,11 +1,19 @@
-/* Background jobs (D-032): what is running, with progress and Stop, and what ran recently. */
+/* Background jobs (D-032): what is running, with progress and Stop; the queue (D-034) with
+   its order, Cancel and Pause; and what ran recently. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   CircleAlert,
   CircleCheck,
+  ArrowDown,
+  ArrowUp,
+  ChevronsUp,
   CircleStop,
+  Clock,
   LoaderCircle,
+  Pause,
+  Play,
+  X,
   RefreshCw,
   Trash2,
   Workflow,
@@ -20,6 +28,8 @@ import { formatDuration, progressOf, remainingSeconds, useJobs, type JobItem } f
 import { cn, formatBytes, formatDateTime, formatNumber } from "@/lib/utils";
 
 const STATUS: Record<string, string> = {
+  queued: "Queued",
+  cancelled: "Cancelled",
   running: "Running",
   done: "Done",
   partial: "Partly done",
@@ -65,7 +75,13 @@ export function ProgressBar({ share, label }: { share: number | null; label: str
   );
 }
 
-export function StopButton({ job }: { job: Pick<JobItem, "id" | "stop_requested"> }) {
+export function StopButton({
+  job,
+  label = "Stop",
+}: {
+  job: Pick<JobItem, "id" | "stop_requested">;
+  label?: string;
+}) {
   const queryClient = useQueryClient();
   const stop = useMutation({
     mutationFn: () => api.post(`/mail/jobs/${job.id}/stop`),
@@ -80,7 +96,7 @@ export function StopButton({ job }: { job: Pick<JobItem, "id" | "stop_requested"
     <span className="flex items-center gap-2">
       <Button variant="secondary" size="sm" onClick={() => stop.mutate()} disabled={stop.isPending}>
         <CircleStop />
-        Stop
+        {label}
       </Button>
       {stop.isError && (
         <span className="text-xs text-danger" role="alert">
@@ -88,6 +104,129 @@ export function StopButton({ job }: { job: Pick<JobItem, "id" | "stop_requested"
         </span>
       )}
     </span>
+  );
+}
+
+function QueueButtons({ job, last }: { job: JobItem; last: boolean }) {
+  const queryClient = useQueryClient();
+  const act = useMutation({
+    mutationFn: (what: "up" | "down" | "top" | "cancel") =>
+      what === "cancel"
+        ? api.post(`/queue/${job.queue_id}/cancel`)
+        : api.post(`/queue/${job.queue_id}/move`, { to: what }),
+    onSettled: () => void queryClient.invalidateQueries(),
+  });
+  const first = job.place === 1;
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`Move “${job.title}” to the front`}
+        title="To the front"
+        disabled={first || act.isPending}
+        onClick={() => act.mutate("top")}
+      >
+        <ChevronsUp />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`Move “${job.title}” up`}
+        title="Up"
+        disabled={first || act.isPending}
+        onClick={() => act.mutate("up")}
+      >
+        <ArrowUp />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`Move “${job.title}” down`}
+        title="Down"
+        disabled={last || act.isPending}
+        onClick={() => act.mutate("down")}
+      >
+        <ArrowDown />
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={act.isPending}
+        onClick={() => act.mutate("cancel")}
+      >
+        <X />
+        Cancel
+      </Button>
+      {act.isError && (
+        <span className="text-xs text-danger" role="alert">
+          {act.error instanceof ApiError ? act.error.message : "Couldn't change the queue."}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function QueuedRow({ job, last, paused }: { job: JobItem; last: boolean; paused: boolean }) {
+  return (
+    <li
+      className="flex items-start gap-3 bg-muted/30 px-5 py-3"
+      data-testid={`queued-${job.queue_id}`}
+    >
+      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+        <Clock className="size-3.5" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <p className="text-sm font-medium">
+            {job.title}
+            {job.detail && (
+              <span className="font-normal text-muted-foreground"> · {job.detail}</span>
+            )}
+          </p>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {paused ? "Queued (paused)" : `Queued · #${job.place}`}
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {job.ahead ? `${job.ahead} ahead of it` : "Next"} · added {formatDateTime(job.started_at)}
+        </p>
+        <QueueButtons job={job} last={last} />
+      </div>
+    </li>
+  );
+}
+
+function QueueBar({ paused, queued }: { paused: boolean; queued: number }) {
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: () => api.post(paused ? "/queue/resume" : "/queue/pause"),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm",
+        paused && "bg-warning/10",
+      )}
+    >
+      <span className={paused ? "text-warning" : "text-muted-foreground"}>
+        {paused
+          ? `The queue is paused: nothing new starts${queued ? ` (${queued} waiting)` : ""}.`
+          : queued
+            ? `${queued} waiting in the queue, one runs at a time.`
+            : "The queue is empty. New tasks start straight away, one at a time."}
+      </span>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={toggle.isPending}
+        onClick={() => toggle.mutate()}
+      >
+        {paused ? <Play /> : <Pause />}
+        {paused ? "Resume the queue" : "Pause the queue"}
+      </Button>
+    </div>
   );
 }
 
@@ -163,20 +302,35 @@ function JobRow({ job }: { job: JobItem }) {
   );
 }
 
-/** The jobs list: running ones first, then the latest. */
+/** The jobs list: running ones first, then the queue in order, then the latest. */
 export function JobList({ limit = 20 }: { limit?: number }) {
   const jobs = useJobs(limit);
   if (jobs.isPending)
     return <LoaderCircle className="m-5 size-5 animate-spin text-muted-foreground" />;
   if (jobs.isError) return <p className="p-5 text-sm text-danger">Couldn't load the jobs.</p>;
-  if (jobs.data.jobs.length === 0)
-    return <p className="p-5 text-sm text-muted-foreground">No background jobs yet.</p>;
+  const { jobs: items, queue_paused: paused, queued } = jobs.data;
   return (
-    <ul className="divide-y" aria-label="Background jobs">
-      {jobs.data.jobs.map((job) => (
-        <JobRow key={`${job.kind}-${job.id}`} job={job} />
-      ))}
-    </ul>
+    <div className="divide-y">
+      <QueueBar paused={paused} queued={queued} />
+      {items.length === 0 ? (
+        <p className="p-5 text-sm text-muted-foreground">No background jobs yet.</p>
+      ) : (
+        <ul className="divide-y" aria-label="Background jobs">
+          {items.map((job) =>
+            job.status === "queued" ? (
+              <QueuedRow
+                key={`q-${job.queue_id}`}
+                job={job}
+                last={job.place === queued}
+                paused={paused}
+              />
+            ) : (
+              <JobRow key={`${job.kind}-${job.id}`} job={job} />
+            ),
+          )}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -185,7 +339,27 @@ export function JobsIndicator() {
   const jobs = useJobs();
   const running = jobs.data?.jobs.filter((j) => j.status === "running") ?? [];
   const first = running[0];
-  if (!first) return null;
+  const queued = jobs.data?.queued ?? 0;
+  if (!first) {
+    if (!queued) return null;
+    const paused = jobs.data?.queue_paused;
+    return (
+      <Link
+        to="/activity#jobs"
+        className="flex min-w-0 items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs transition hover:bg-muted"
+        aria-label={`${queued} queued${paused ? ", the queue is paused" : ""}. Open the jobs`}
+      >
+        {paused ? (
+          <Pause className="size-3.5 shrink-0 text-warning" />
+        ) : (
+          <Clock className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span className="whitespace-nowrap">
+          {queued} queued{paused ? " · paused" : ""}
+        </span>
+      </Link>
+    );
+  }
   const share = progressOf(first);
   return (
     <Link
@@ -201,7 +375,11 @@ export function JobsIndicator() {
           {formatNumber(first.total ?? 0)}
         </span>
       )}
-      {running.length > 1 && <span className="text-muted-foreground">+{running.length - 1}</span>}
+      {queued > 0 && (
+        <span className="hidden whitespace-nowrap text-muted-foreground sm:inline">
+          +{queued} queued
+        </span>
+      )}
     </Link>
   );
 }

@@ -42,6 +42,9 @@ export function useArchiveJob(id: number | null) {
     queryKey: ["archive-job", id],
     queryFn: () => api.get<ArchiveJob>(`/archive/jobs/${id}`),
     enabled: id !== null,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 1500 : false),
+    refetchInterval: (query) =>
+      query.state.data?.status === "running" || query.state.data?.status === "queued"
+        ? 1500
+        : false,
   });
 }

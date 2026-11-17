@@ -37,6 +37,16 @@ const status = {
   classified: 40,
   remaining: 60,
   messages: 100,
+  pause: {
+    paused: null,
+    resumes_at: null,
+    paused_until: null,
+    paused_indefinitely: false,
+    hours_enabled: false,
+    hours_start: "22:00",
+    hours_end: "07:00",
+    hours_tz: "UTC",
+  },
 };
 
 function Shell() {

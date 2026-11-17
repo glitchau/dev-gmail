@@ -11,12 +11,13 @@ from sqlalchemy import Select, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from app import tasks
 from app.api.archive import _disposition, _like
 from app.archive import mime, render, store
 from app.categories import service as categories
 from app.db import get_db
 from app.gmail import sync
-from app.mail import actions, reader
+from app.mail import reader
 from app.models import (
     ActionJob,
     ArchivedMessage,
@@ -674,20 +675,21 @@ class JobOut(BaseModel):
     stop_requested: bool
     started_at: datetime
     finished_at: datetime | None
+    # While it waits in the queue (D-034): how many tasks run before it.
+    ahead: int | None = None
 
 
-def _job_out(job: ActionJob) -> JobOut:
+def _job_out(job: ActionJob, db: Session | None = None) -> JobOut:
+    ahead = (
+        tasks.place(db, "action", job.id)[1] if db is not None and job.status == "queued" else None
+    )
     return JobOut(
+        ahead=ahead,
         id=job.id, status=job.status, actions=job.actions, archive_mode=job.archive_mode,
         label_name=job.label_name, scope=job.scope, requested=job.requested, done=job.done,
         skipped=job.skipped, failed=job.failed, bytes=job.bytes, error=job.error,
         stop_requested=job.stop_requested, started_at=job.started_at, finished_at=job.finished_at,
     )  # fmt: skip
-
-
-def _background() -> bool:
-    """Action jobs go to a background thread (tests run them inline)."""
-    return True
 
 
 @router.post("/mail/actions/preview", response_model=PreviewOut)
@@ -708,29 +710,31 @@ def start_action(body: ActionIn, request: Request, session: Admin, db: Db) -> Jo
         )
     if not ids:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to do.")
-    if sync.is_running():
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A sync, rule or other job is running. Try again shortly."
-        )
     job = ActionJob(
         created_by=session.user.username, actions=body.actions, archive_mode=body.archive_mode,
         label_name=body.label_name, scope=scope, include_starred=body.selection.picked,
-        gmail_ids=ids, requested=len(ids), status="running",
+        gmail_ids=ids, requested=len(ids), status="queued",
     )  # fmt: skip
     db.add(job)
     db.flush()
+    tasks.enqueue(db, "action", _title(body), scope, {"job_id": job.id}, session.user.username)
     audit(db, "mail.action_requested", request, session.user.username, job_id=job.id,
           actions=body.actions, scope=scope, count=len(ids))  # fmt: skip
     db.commit()
-    job_id = job.id
-    if not sync.run_exclusive(lambda: actions.run_job(job_id), _background(), "mail-action"):
-        job.status, job.error = "error", "Another mailbox job was running."
-        db.commit()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A sync, rule or other job is running. Try again shortly."
-        )
+    tasks.kick()
     db.refresh(job)
-    return _job_out(job)
+    return _job_out(job, db)
+
+
+def _title(body: ActionIn) -> str:
+    names = {"trash": "Move to Bin", "archive": "Archive", "label": "Add a label",
+             "mark_read": "Mark read", "remove_inbox": "Out of the Inbox"}  # fmt: skip
+    title = " + ".join(names[a] for a in body.actions)
+    if "archive" in body.actions:
+        title += {"bin": ", then bin", "keep": ", keep in Gmail", "label": ", then label"}[
+            body.archive_mode
+        ]
+    return title + (f" “{body.label_name}”" if body.label_name else "")
 
 
 @router.get("/mail/jobs/{job_id}", response_model=JobOut)
@@ -738,7 +742,7 @@ def get_job(job_id: int, _: Admin, db: Db) -> JobOut:
     job = db.get(ActionJob, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job.")
-    return _job_out(job)
+    return _job_out(job, db)
 
 
 @router.post("/mail/jobs/{job_id}/stop", response_model=JobOut)
@@ -747,6 +751,15 @@ def stop_job(job_id: int, request: Request, session: Admin, db: Db) -> JobOut:
     job = db.get(ActionJob, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job.")
+    if job.status == "queued":  # not started yet: it leaves the queue (D-034)
+        task, _ahead = tasks.place(db, "action", job.id)
+        if task is not None:
+            tasks.cancel(db, task)
+        else:
+            job.status, job.finished_at = "cancelled", datetime.now(UTC)
+        audit(db, "queue.cancelled", request, session.user.username, kind="action", job_id=job.id)
+        db.commit()
+        return _job_out(job, db)
     if job.status != "running":
         raise HTTPException(status.HTTP_409_CONFLICT, "That job has already finished.")
     if not job.stop_requested:

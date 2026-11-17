@@ -49,3 +49,23 @@ export function formatPercent(share: number): string {
 export function gmailSearchUrl(query: string): string {
   return `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(query)}`;
 }
+
+const TIME = new Intl.DateTimeFormat("en-AU", { hour: "2-digit", minute: "2-digit" });
+
+/** "today at 14:05", "tomorrow at 06:30", or the date and time further out. */
+export function formatWhen(iso: string, now = new Date()): string {
+  const when = new Date(iso);
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(when) - day(now)) / 86_400_000);
+  if (days === 0) return `today at ${TIME.format(when)}`;
+  if (days === 1) return `tomorrow at ${TIME.format(when)}`;
+  return formatDateTime(iso);
+}
+
+/** "every 6 hours", "every hour", "every day", or "off". */
+export function formatInterval(hours: number): string {
+  if (hours <= 0) return "off";
+  if (hours === 1) return "every hour";
+  if (hours === 24) return "every day";
+  return `every ${hours} hours`;
+}

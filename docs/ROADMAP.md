@@ -121,3 +121,22 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 - [x] Stats: binned, archived, space freed (and still in the Bin), cleared share, tidying, top
       rules, months (D-033; `test_stats_count_bins_archives_and_tidying`, frontend
       `jobs-stats.test.tsx`; looked at in a browser with made-up data)
+
+## After phase 6: the queue, sync frequency, AI pause (done, 2026-11-18)
+
+- [x] One queue for syncs, one-off actions, archive jobs and Run now: in order, cancel,
+      reorder, pause; survives a restart (D-034; `backend/tests/test_queue.py`
+      `test_tasks_wait_their_turn_and_can_be_reordered_or_cancelled`,
+      `test_a_paused_queue_starts_nothing_until_resumed`,
+      `test_a_restart_keeps_the_queue_and_fails_what_was_running`,
+      `tests/test_gmail.py` `test_a_second_task_waits_in_the_queue`, frontend
+      `queue-settings.test.tsx`)
+- [x] Sync frequency in Settings (1 to 24 hours or off), rules after each sync, and when each
+      rule next runs (D-035; `test_the_sync_frequency_is_chosen_in_settings`,
+      `test_scheduler_queues_a_sync_and_the_rules_when_due`,
+      `test_rules_say_when_they_next_run_and_run_now_queues`)
+- [x] Pause the AI categories for a time, until resumed, or outside set hours (D-036;
+      `tests/test_categories.py`
+      `test_ai_categories_pause_for_a_time_until_resumed_or_outside_hours`)
+- Looked at in a browser with made-up data (queue paused with three tasks, reorder, Settings,
+  next rule run)

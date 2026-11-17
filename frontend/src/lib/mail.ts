@@ -85,7 +85,8 @@ export type ActionPreview = { count: number; bytes: number; starred_kept: number
 
 export type ActionJob = {
   id: number;
-  status: "running" | "done" | "partial" | "stopped" | "error";
+  status: "queued" | "running" | "done" | "partial" | "stopped" | "cancelled" | "error";
+  ahead: number | null;
   actions: MailAction[];
   archive_mode: ArchiveMode;
   label_name: string;
@@ -149,7 +150,10 @@ export function useActionJob(id: number | null) {
     queryKey: ["action-job", id],
     queryFn: () => api.get<ActionJob>(`/mail/jobs/${id}`),
     enabled: id !== null,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 1500 : false),
+    refetchInterval: (query) =>
+      query.state.data?.status === "running" || query.state.data?.status === "queued"
+        ? 1500
+        : false,
   });
 }
 

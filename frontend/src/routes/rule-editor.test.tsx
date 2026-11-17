@@ -34,6 +34,8 @@ function rule(overrides: Partial<RuleDetail> = {}): RuleDetail {
     last_run_at: null,
     last_run_status: null,
     stats: { runs: 0, acted: 0, bytes: 0 },
+    next_run_at: null,
+    run_queued: false,
     runs: [],
     ...overrides,
   };
@@ -148,7 +150,7 @@ describe("RuleEditorPage", () => {
 });
 
 describe("activity wording", () => {
-  it("describes a daily rule run", () => {
+  it("describes a scheduled rule run", () => {
     const text = describeEvent({
       id: 1,
       created_at: "2026-11-17T00:00:00Z",
@@ -163,6 +165,6 @@ describe("activity wording", () => {
         actions: ["trash"],
       },
     }).text;
-    expect(text).toBe('"Old jobs" daily run: 3 emails moved to the Bin (30 KB)');
+    expect(text).toBe('"Old jobs" scheduled run: 3 emails moved to the Bin (30 KB)');
   });
 });

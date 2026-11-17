@@ -2,13 +2,14 @@
 
 import base64
 import json
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pyotp
 import pytest
 from sqlalchemy import select
 
-from app.api import rules as rules_api
+from app import preferences
 from app.categories import service
 from app.categories.text import body_text, html_to_text
 from app.db import get_sessionmaker
@@ -62,7 +63,6 @@ def mailbox(monkeypatch):
         ]
     )
     monkeypatch.setattr(sync, "make_client", lambda account: fake)
-    monkeypatch.setattr(rules_api, "_background", lambda: False)
     with get_sessionmaker()() as db:
         db.add(
             GmailAccount(
@@ -332,3 +332,45 @@ def test_worker_treats_a_strange_answer_as_other():
     with httpx.Client(transport=httpx.MockTransport(ollama)) as o:
         answer = classify(o, Config(site_url="x", token="x"), [], item)
     assert answer == {"gmail_id": "m1", "category": "other", "confidence": 0.0}
+
+
+# --- pausing (D-036) -------------------------------------------------------------------------
+
+
+def test_ai_categories_pause_for_a_time_until_resumed_or_outside_hours(
+    client,
+    signed_in,
+    mailbox,
+    worker,
+):
+    claim = lambda: client.post("/api/worker/claim", json={"limit": 2}, headers=worker).json()  # noqa: E731
+    assert len(claim()["items"]) == 2 and claim()["paused"] is None
+
+    later = datetime.now(UTC) + timedelta(hours=1)
+    out = client.post("/api/categories/pause", json={"until": later.isoformat()},
+                      headers=signed_in).json()  # fmt: skip
+    assert out["pause"]["paused"] == "until"
+    assert claim() == {**claim(), "items": [], "paused": "until"}
+
+    out = client.post("/api/categories/pause", json={"indefinitely": True},
+                      headers=signed_in).json()  # fmt: skip
+    assert out["pause"]["paused"] == "paused" and out["pause"]["resumes_at"] is None
+    bad = client.post("/api/categories/pause", json={}, headers=signed_in)
+    assert bad.status_code == 422
+
+    out = client.post("/api/categories/resume", headers=signed_in).json()
+    assert out["pause"]["paused"] is None and claim()["paused"] is None
+
+    # Only from 22:00 to 07:00 in Sydney: closed at 12:00 there, open at 23:30.
+    hours = {"enabled": True, "start": "22:00", "end": "07:00", "tz": "Australia/Sydney"}
+    assert client.put("/api/categories/hours", json=hours, headers=signed_in).status_code == 200
+    bad_zone = client.put("/api/categories/hours", json={**hours, "tz": "Mars/Base"},
+                          headers=signed_in)  # fmt: skip
+    assert bad_zone.status_code == 422
+    sydney = preferences.zone("Australia/Sydney")
+    noon = datetime(2026, 11, 18, 12, 0, tzinfo=sydney)
+    with get_sessionmaker()() as db:
+        why, opens = preferences.ai_paused(db, noon)
+        assert why == "hours" and opens == datetime(2026, 11, 18, 22, 0, tzinfo=sydney)
+        assert preferences.ai_paused(db, noon.replace(hour=23, minute=30)) == (None, None)
+        assert preferences.ai_paused(db, noon.replace(hour=6, minute=59)) == (None, None)

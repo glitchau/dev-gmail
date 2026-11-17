@@ -12,9 +12,10 @@ import {
   CardTitle,
 } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
-import { api, ApiError, type GmailStatus } from "@/lib/api";
+import { api, ApiError, type GmailStatus, type Queued } from "@/lib/api";
+import { queuedText } from "@/lib/jobs";
 import { useGmailStatus } from "@/lib/gmail";
-import { formatDateTime, formatNumber } from "@/lib/utils";
+import { formatDateTime, formatInterval, formatNumber, formatWhen } from "@/lib/utils";
 
 function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -55,9 +56,56 @@ export function SyncProgress({ status }: { status: GmailStatus }) {
   }
   return (
     <p className="text-sm text-muted-foreground">
-      Last synced {formatDateTime(sync.last_sync_at)}; next automatically within{" "}
-      {status.sync_interval_hours} hours.
+      Last synced {formatDateTime(sync.last_sync_at)}.{" "}
+      {status.sync_queued
+        ? "A sync is waiting in the queue."
+        : status.next_sync_at
+          ? `Next sync ${formatWhen(status.next_sync_at)}, then the rules.`
+          : "Automatic syncs are off."}
     </p>
+  );
+}
+
+/** How often to sync on its own; the approved rules run after each one (D-035). */
+function SyncFrequency({ status }: { status: GmailStatus }) {
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: (hours: number) =>
+      api.put<GmailStatus>("/gmail/schedule", { sync_interval_hours: hours }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(["gmail-status"], next);
+      void queryClient.invalidateQueries({ queryKey: ["rules"] });
+    },
+  });
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground">Sync on its own</span>
+        <select
+          className="h-8 rounded-lg border bg-card px-2 text-sm"
+          value={status.sync_interval_hours}
+          disabled={save.isPending}
+          onChange={(e) => save.mutate(Number(e.target.value))}
+        >
+          {status.sync_interval_choices.map((h) => (
+            <option key={h} value={h}>
+              {h === 0 ? "Off (only when I press Sync now)" : formatInterval(h)}
+            </option>
+          ))}
+        </select>
+        {save.isPending && <LoaderCircle className="size-4 animate-spin text-muted-foreground" />}
+      </label>
+      <p className="text-xs text-muted-foreground">
+        {status.sync_interval_hours === 0
+          ? "Approved rules then run only when you press Run now."
+          : "Approved rules run after each of these syncs."}
+      </p>
+      {save.isError && (
+        <p role="alert" className="text-sm text-danger">
+          {errorText(save.error)}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -73,8 +121,11 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
     onSuccess: ({ url }) => window.location.assign(url),
   });
   const syncNow = useMutation({
-    mutationFn: (full: boolean) => api.post("/gmail/sync", { full }),
-    onSettled: refresh,
+    mutationFn: (full: boolean) => api.post<Queued & { started: boolean }>("/gmail/sync", { full }),
+    onSettled: () => {
+      void refresh();
+      void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    },
   });
   const disconnect = useMutation({
     mutationFn: () => api.post("/gmail/disconnect"),
@@ -136,12 +187,26 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
               <dd>{formatDateTime(data.connected_at)}</dd>
             </dl>
             <SyncProgress status={data} />
+            {syncNow.data?.queued && data.sync_queued && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {queuedText(syncNow.data.ahead)}
+              </p>
+            )}
+            <SyncFrequency status={data} />
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => syncNow.mutate(false)} disabled={running}>
+              <Button
+                variant="secondary"
+                onClick={() => syncNow.mutate(false)}
+                disabled={syncNow.isPending}
+              >
                 <RefreshCw />
                 Sync now
               </Button>
-              <Button variant="ghost" onClick={() => syncNow.mutate(true)} disabled={running}>
+              <Button
+                variant="ghost"
+                onClick={() => syncNow.mutate(true)}
+                disabled={syncNow.isPending}
+              >
                 Full re-sync
               </Button>
               <Button variant="ghost" onClick={() => setConfirmDisconnect(true)} disabled={running}>

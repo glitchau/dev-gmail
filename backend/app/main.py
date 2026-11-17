@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
-from app import __version__
+from app import __version__, tasks
 from app.api import (
     analysis,
     archive,
@@ -57,18 +57,24 @@ class SecurityHeaders(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """The daily Gmail sync (D-010) runs in this process (D-003)."""
+    """The task queue (D-034) and the scheduled Gmail sync (D-010, D-035) run in this process
+    (D-003)."""
     stop = threading.Event()
     archive_jobs.reset_interrupted()
     mail_actions.reset_interrupted()
     reader.clear()
+    tasks.reset_interrupted()
+    threading.Thread(
+        target=tasks.dispatcher_loop, args=(stop,), name="task-queue", daemon=True
+    ).start()
     if get_settings().scheduler_enabled:
         sync.reset_interrupted()
         threading.Thread(
-            target=sync.scheduler_loop, args=(stop,), name="sync-scheduler", daemon=True
+            target=tasks.scheduler_loop, args=(stop,), name="sync-scheduler", daemon=True
         ).start()
     yield
     stop.set()
+    tasks._wake.set()
 
 
 def create_app() -> FastAPI:

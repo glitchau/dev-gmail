@@ -8,9 +8,18 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import get_db, get_sessionmaker
+from app import preferences, tasks
+from app.db import get_db
 from app.gmail import sync
-from app.models import AuditEvent, AuthSession, GmailAccount, Rule, RuleRun, RuleRunItem
+from app.models import (
+    AuditEvent,
+    AuthSession,
+    GmailAccount,
+    QueuedTask,
+    Rule,
+    RuleRun,
+    RuleRunItem,
+)
 from app.rules import engine
 from app.rules.definition import TEMPLATES, RuleDefinition, build_query, definition_hash
 from app.security.sessions import audit, require_admin
@@ -47,6 +56,11 @@ class RuleOut(BaseModel):
     last_run_at: datetime | None
     last_run_status: str | None
     stats: RuleStats
+    # When it next runs on its own: after the next scheduled sync (D-035). None: it won't
+    # (paused, not approved, or scheduled syncs are off).
+    next_run_at: datetime | None = None
+    # A Run now is waiting in the queue (D-034).
+    run_queued: bool = False
 
 
 class ItemOut(BaseModel):
@@ -104,6 +118,9 @@ class RunIn(BaseModel):
 
 class RunStartOut(BaseModel):
     started: bool
+    # It joined the queue (D-034): how many tasks run before it.
+    queued: bool = False
+    ahead: int | None = None
     over_cap: bool = False
     matched: int | None = None
     cap: int = engine.CAP
@@ -175,7 +192,23 @@ def _rule_out(db: Session, rule: Rule) -> RuleOut:
         last_run_at=rule.last_run_at,
         last_run_status=last,
         stats=_stats(db, rule.id),
+        next_run_at=_next_run(db, rule),
+        run_queued=any(
+            t.kind == "rule" and t.params.get("rule_id") == rule.id for t in tasks.waiting(db)
+        ),
     )
+
+
+def _next_run(db: Session, rule: Rule) -> datetime | None:
+    if not (rule.enabled and rule.approved):
+        return None
+    account = db.scalar(select(GmailAccount))
+    if account is None:
+        return None
+    soon = account.sync_state == "running" or any(
+        t.kind == "sync" and t.params.get("run_rules") for t in tasks.waiting(db)
+    )
+    return datetime.now(UTC) if soon else preferences.next_sync_at(db, account)
 
 
 def _get(db: Session, rule_id: int) -> Rule:
@@ -328,10 +361,9 @@ def run_rule(rule_id: int, body: RunIn, request: Request, session: Admin, db: Db
     if not rule.approved:
         raise HTTPException(status.HTTP_409_CONFLICT, "Preview and approve the rule first.")
     account = _account(db)
-    if sync.is_running():
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A sync or another rule is running. Try again shortly."
-        )
+    for task in tasks.waiting(db):
+        if task.kind == "rule" and task.params.get("rule_id") == rule.id:
+            return RunStartOut(started=False, queued=True, ahead=tasks.ahead_of(db, task))
     if body.allow_up_to is None:
         matched = sum(1 for _ in sync.make_client(account).list_ids(rule.query))
         if matched > engine.CAP:
@@ -345,27 +377,18 @@ def run_rule(rule_id: int, body: RunIn, request: Request, session: Admin, db: Db
         rule_id=rule.id,
         allow_up_to=body.allow_up_to,
     )
+    task = tasks.enqueue(
+        db, "rule", f"Rule “{rule.name}”", "run now",
+        {"rule_id": rule.id, "allow_up_to": body.allow_up_to}, session.user.username,
+    )  # fmt: skip
     db.commit()
-
-    def job() -> None:
-        with get_sessionmaker()() as job_db:
-            job_rule = job_db.get(Rule, rule_id)
-            job_account = job_db.scalar(select(GmailAccount))
-            if job_rule is not None and job_account is not None:
-                engine.execute(
-                    job_db, job_rule, sync.make_client(job_account), "manual", body.allow_up_to
-                )
-
-    if not sync.run_exclusive(job, background=_background(), name="rule-run"):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A sync or another rule is running. Try again shortly."
-        )
+    task_id = task.id
+    tasks.kick()
+    db.expire_all()
+    task = db.get(QueuedTask, task_id)
+    if task is not None and task.status == "queued":
+        return RunStartOut(started=True, queued=True, ahead=tasks.ahead_of(db, task))
     return RunStartOut(started=True)
-
-
-def _background() -> bool:
-    """Rule runs go to a background thread (tests run them inline)."""
-    return True
 
 
 def _detail(db: Session, run: RuleRun, rule: Rule) -> RunDetailOut:
