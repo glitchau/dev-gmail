@@ -152,3 +152,73 @@ class Message(Base):
     has_attachments: Mapped[bool] = mapped_column(Boolean)
     list_unsubscribe: Mapped[str | None] = mapped_column(Text)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Rule(Base):
+    """A rule (D-006, D-013): conditions as a Gmail search, actions, and its approval."""
+
+    __tablename__ = "rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # The definition (app.rules.definition.RuleDefinition), as saved.
+    definition: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=dict
+    )
+    definition_hash: Mapped[str] = mapped_column(String(64))
+    # The Gmail search the definition builds (kept for the record and the list view).
+    query: Mapped[str] = mapped_column(Text)
+    # Set when the owner approved a preview of exactly this definition; cleared by any change.
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_hash: Mapped[str | None] = mapped_column(String(64))
+    # A scheduled run found more than the cap: how many, waiting for the owner (D-014).
+    pending_count: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def approved(self) -> bool:
+        return self.approved_at is not None and self.approved_hash == self.definition_hash
+
+
+class RuleRun(Base):
+    """One preview or run of a rule, and what it found and did."""
+
+    __tablename__ = "rule_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule_id: Mapped[int] = mapped_column(ForeignKey("rules.id", ondelete="CASCADE"), index=True)
+    # preview | manual | schedule
+    trigger: Mapped[str] = mapped_column(String(16))
+    # running | preview | done | partial | needs_approval | error
+    status: Mapped[str] = mapped_column(String(16))
+    definition_hash: Mapped[str] = mapped_column(String(64))
+    query: Mapped[str] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    matched: Mapped[int] = mapped_column(Integer, default=0)
+    acted: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class RuleRunItem(Base):
+    """One email a run (or a preview's sample) touched, for the record."""
+
+    __tablename__ = "rule_run_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("rule_runs.id", ondelete="CASCADE"), index=True)
+    gmail_id: Mapped[str] = mapped_column(String(32))
+    from_email: Mapped[str] = mapped_column(String(320), default="")
+    subject: Mapped[str] = mapped_column(Text, default="")
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    # sample (preview) | done | failed | skipped
+    outcome: Mapped[str] = mapped_column(String(16))

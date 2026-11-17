@@ -98,13 +98,31 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | Planned: `archived_messages`, `archived_attachments` | What was archived, where, its hash and metadata |
 | Planned: `classifications` | Optional local-AI categories per message (phase 5) |
 
-## Rules (phase 3, D-006)
+## Rules (phase 3, D-006, D-013, D-014)
 
-A rule is conditions (all must match), a Gmail query, or both, plus an action and a schedule.
-Conditions that Gmail can evaluate are translated into a Gmail search (`from:`, `subject:`,
-`older_than:`, `larger:`, `category:`, `label:`, `has:attachment`), so most rules never fetch
-bodies. Each run: query → candidates → exclusions (starred, Important unless allowed) →
-optional local-AI check → cap → action → log. Previews run the same code without the action.
+| Part | Where |
+|---|---|
+| Definition and the Gmail search it builds, templates | `app/rules/definition.py` |
+| Preview, run, the cap, acting on Gmail, the daily run | `app/rules/engine.py` |
+| API: CRUD, `/rules/query`, preview, approve, run, enable, runs, `/activity` | `app/api/rules.py` |
+| Tables | `rules`, `rule_runs`, `rule_run_items` |
+
+- **Definition → search:** the conditions become one Gmail search (`from:(a OR b)`,
+  `subject:(...)`, `(words)`, `category:`, `label:`, `older_than:Nd`, `larger:NM`,
+  `has:attachment`, `is:unread` / `is:read`, plus the Advanced terms), then `-is:starred`,
+  `-is:important` (unless allowed), and for label / read / Inbox actions only mail with work
+  left. Gmail evaluates it, bodies included, so the app never downloads a body for a rule.
+- **Preview:** lists the ids the search matches and the newest 25 as a sample (`rule_runs`
+  with trigger `preview`). Changes nothing.
+- **Approval:** `POST /rules/{id}/approve` with a preview of the same definition hash, under an
+  hour old. Editing what the rule does clears it.
+- **Run:** search again → over 500 (or over the confirmed size) → stop as `needs_approval` →
+  else fetch each match's labels, skip starred (and Important unless allowed), act
+  (`messages.trash` one by one; `batchModify` for labels, UNREAD, INBOX; labels created if
+  missing) → record each email → update local metadata → audit `rule.run`.
+- **When:** approved, enabled rules run after the scheduled daily sync, in the same mailbox job
+  (`sync.run_exclusive`: one sync or run at a time); Run now runs one in the background and the
+  page polls the rule.
 
 ## Settings
 

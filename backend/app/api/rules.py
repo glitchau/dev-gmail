@@ -1,0 +1,455 @@
+"""Rules: create, edit, preview, approve, run (D-006, D-013, D-014) and the activity log."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db import get_db, get_sessionmaker
+from app.gmail import sync
+from app.models import AuditEvent, AuthSession, GmailAccount, Rule, RuleRun, RuleRunItem
+from app.rules import engine
+from app.rules.definition import TEMPLATES, RuleDefinition, build_query, definition_hash
+from app.security.sessions import audit, require_admin
+
+router = APIRouter(tags=["rules"])
+Db = Annotated[Session, Depends(get_db)]
+Admin = Annotated[AuthSession, Depends(require_admin)]
+PREVIEW_VALID = timedelta(hours=1)
+
+
+class RuleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    enabled: bool = True
+    definition: RuleDefinition
+
+
+class RuleStats(BaseModel):
+    runs: int
+    acted: int
+    bytes: int
+
+
+class RuleOut(BaseModel):
+    id: int
+    name: str
+    enabled: bool
+    definition: RuleDefinition
+    query: str
+    approved: bool
+    approved_at: datetime | None
+    pending_count: int | None
+    created_at: datetime
+    updated_at: datetime
+    last_run_at: datetime | None
+    last_run_status: str | None
+    stats: RuleStats
+
+
+class ItemOut(BaseModel):
+    gmail_id: str
+    from_email: str
+    subject: str
+    received_at: datetime | None
+    size_bytes: int
+    outcome: str
+
+
+class RunOut(BaseModel):
+    id: int
+    rule_id: int
+    trigger: str
+    status: str
+    query: str
+    started_at: datetime
+    finished_at: datetime | None
+    matched: int
+    acted: int
+    failed: int
+    skipped: int
+    bytes: int
+    error: str | None
+    current: bool  # made with the rule's current definition
+    cap: int
+
+
+class RunDetailOut(RunOut):
+    items: list[ItemOut]
+
+
+class RuleDetailOut(RuleOut):
+    runs: list[RunOut]
+
+
+class QueryIn(BaseModel):
+    definition: dict
+
+
+class QueryOut(BaseModel):
+    query: str | None
+    error: str | None
+
+
+class ApproveIn(BaseModel):
+    preview_run_id: int
+
+
+class RunIn(BaseModel):
+    # Set after the owner confirmed a run larger than the cap: act on at most this many.
+    allow_up_to: int | None = Field(None, ge=1, le=100_000)
+
+
+class RunStartOut(BaseModel):
+    started: bool
+    over_cap: bool = False
+    matched: int | None = None
+    cap: int = engine.CAP
+
+
+class TemplateOut(BaseModel):
+    id: str
+    name: str
+    definition: RuleDefinition
+
+
+class ActivityOut(BaseModel):
+    id: int
+    created_at: datetime
+    actor: str | None
+    action: str
+    detail: dict
+
+
+def _stats(db: Session, rule_id: int) -> RuleStats:
+    runs, acted, size = db.execute(
+        select(
+            func.count(),
+            func.coalesce(func.sum(RuleRun.acted), 0),
+            func.coalesce(func.sum(RuleRun.bytes), 0),
+        ).where(RuleRun.rule_id == rule_id, RuleRun.trigger != "preview")
+    ).one()
+    return RuleStats(runs=runs, acted=int(acted), bytes=int(size))
+
+
+def _run_out(run: RuleRun, rule: Rule) -> RunOut:
+    return RunOut(
+        id=run.id,
+        rule_id=run.rule_id,
+        trigger=run.trigger,
+        status=run.status,
+        query=run.query,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        matched=run.matched,
+        acted=run.acted,
+        failed=run.failed,
+        skipped=run.skipped,
+        bytes=run.bytes,
+        error=run.error,
+        current=run.definition_hash == rule.definition_hash,
+        cap=engine.CAP,
+    )
+
+
+def _rule_out(db: Session, rule: Rule) -> RuleOut:
+    last = db.scalar(
+        select(RuleRun.status)
+        .where(RuleRun.rule_id == rule.id, RuleRun.trigger != "preview")
+        .order_by(RuleRun.id.desc())
+        .limit(1)
+    )
+    return RuleOut(
+        id=rule.id,
+        name=rule.name,
+        enabled=rule.enabled,
+        definition=RuleDefinition.model_validate(rule.definition),
+        query=rule.query,
+        approved=rule.approved,
+        approved_at=rule.approved_at if rule.approved else None,
+        pending_count=rule.pending_count,
+        created_at=rule.created_at,
+        updated_at=rule.updated_at,
+        last_run_at=rule.last_run_at,
+        last_run_status=last,
+        stats=_stats(db, rule.id),
+    )
+
+
+def _get(db: Session, rule_id: int) -> Rule:
+    rule = db.get(Rule, rule_id)
+    if rule is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such rule.")
+    return rule
+
+
+def _account(db: Session) -> GmailAccount:
+    account = db.scalar(select(GmailAccount))
+    if account is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Connect Gmail first.")
+    return account
+
+
+def _apply(rule: Rule, body: RuleIn) -> bool:
+    """Copy the form onto the rule. True if what the rule does changed (approval lapses)."""
+    new_hash = definition_hash(body.definition)
+    changed = new_hash != rule.definition_hash
+    rule.name = body.name.strip()
+    rule.enabled = body.enabled
+    rule.definition = body.definition.model_dump(mode="json")
+    rule.definition_hash = new_hash
+    rule.query = build_query(body.definition)
+    rule.updated_at = datetime.now(UTC)
+    if changed:
+        rule.approved_at = None
+        rule.approved_hash = None
+        rule.pending_count = None
+    return changed
+
+
+@router.get("/rules", response_model=list[RuleOut])
+def list_rules(_: Admin, db: Db) -> list[RuleOut]:
+    return [_rule_out(db, r) for r in db.scalars(select(Rule).order_by(Rule.id)).all()]
+
+
+@router.get("/rules/templates", response_model=list[TemplateOut])
+def templates(_: Admin) -> list[TemplateOut]:
+    return [
+        TemplateOut(
+            id=key, name=t["name"], definition=RuleDefinition.model_validate(t["definition"])
+        )
+        for key, t in TEMPLATES.items()
+    ]
+
+
+@router.post("/rules/query", response_model=QueryOut)
+def query_for(body: QueryIn, _: Admin) -> QueryOut:
+    """The Gmail search a definition builds, for the editor (or why it isn't valid yet)."""
+    try:
+        return QueryOut(
+            query=build_query(RuleDefinition.model_validate(body.definition)), error=None
+        )
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        return QueryOut(
+            query=None, error=str(first.get("msg", "Not valid yet.")).removeprefix("Value error, ")
+        )
+
+
+@router.post("/rules", response_model=RuleOut, status_code=status.HTTP_201_CREATED)
+def create_rule(body: RuleIn, request: Request, session: Admin, db: Db) -> RuleOut:
+    rule = Rule(definition_hash="")
+    _apply(rule, body)
+    db.add(rule)
+    db.flush()
+    audit(db, "rule.created", request, session.user.username, rule_id=rule.id, name=rule.name)
+    db.commit()
+    return _rule_out(db, rule)
+
+
+@router.get("/rules/{rule_id}", response_model=RuleDetailOut)
+def get_rule(rule_id: int, _: Admin, db: Db) -> RuleDetailOut:
+    rule = _get(db, rule_id)
+    runs = db.scalars(
+        select(RuleRun).where(RuleRun.rule_id == rule.id).order_by(RuleRun.id.desc()).limit(30)
+    ).all()
+    return RuleDetailOut(**_rule_out(db, rule).model_dump(), runs=[_run_out(r, rule) for r in runs])
+
+
+@router.put("/rules/{rule_id}", response_model=RuleOut)
+def update_rule(rule_id: int, body: RuleIn, request: Request, session: Admin, db: Db) -> RuleOut:
+    rule = _get(db, rule_id)
+    changed = _apply(rule, body)
+    audit(
+        db, "rule.updated", request, session.user.username, rule_id=rule.id, approval_reset=changed
+    )
+    db.commit()
+    return _rule_out(db, rule)
+
+
+@router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_rule(rule_id: int, request: Request, session: Admin, db: Db) -> None:
+    rule = _get(db, rule_id)
+    audit(db, "rule.deleted", request, session.user.username, rule_id=rule.id, name=rule.name)
+    db.delete(rule)
+    db.commit()
+
+
+@router.post("/rules/{rule_id}/preview", response_model=RunDetailOut)
+def preview_rule(rule_id: int, _: Admin, db: Db) -> RunDetailOut:
+    """What the rule matches in Gmail right now (changes nothing)."""
+    rule = _get(db, rule_id)
+    account = _account(db)
+    run = engine.preview(db, rule, sync.make_client(account))
+    return _detail(db, run, rule)
+
+
+@router.post("/rules/{rule_id}/approve", response_model=RuleOut)
+def approve_rule(
+    rule_id: int, body: ApproveIn, request: Request, session: Admin, db: Db
+) -> RuleOut:
+    """Approve the rule as previewed: the preview must be of this exact definition, and recent."""
+    rule = _get(db, rule_id)
+    run = db.get(RuleRun, body.preview_run_id)
+    if run is None or run.rule_id != rule.id or run.trigger != "preview":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Preview the rule first.")
+    if run.definition_hash != rule.definition_hash:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "The rule changed since that preview. Preview it again."
+        )
+    if datetime.now(UTC) - run.started_at > PREVIEW_VALID:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That preview is over an hour old. Preview it again."
+        )
+    rule.approved_at = datetime.now(UTC)
+    rule.approved_hash = rule.definition_hash
+    audit(
+        db,
+        "rule.approved",
+        request,
+        session.user.username,
+        rule_id=rule.id,
+        query=rule.query,
+        matched=run.matched,
+    )
+    db.commit()
+    return _rule_out(db, rule)
+
+
+@router.post(
+    "/rules/{rule_id}/run", response_model=RunStartOut, status_code=status.HTTP_202_ACCEPTED
+)
+def run_rule(rule_id: int, body: RunIn, request: Request, session: Admin, db: Db) -> RunStartOut:
+    """Run now, in the background. Above the cap it first answers over_cap with the count; the
+    owner then confirms with allow_up_to (D-014)."""
+    rule = _get(db, rule_id)
+    if not rule.approved:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Preview and approve the rule first.")
+    account = _account(db)
+    if sync.is_running():
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A sync or another rule is running. Try again shortly."
+        )
+    if body.allow_up_to is None:
+        matched = sum(1 for _ in sync.make_client(account).list_ids(rule.query))
+        if matched > engine.CAP:
+            return RunStartOut(started=False, over_cap=True, matched=matched)
+
+    audit(
+        db,
+        "rule.run_requested",
+        request,
+        session.user.username,
+        rule_id=rule.id,
+        allow_up_to=body.allow_up_to,
+    )
+    db.commit()
+
+    def job() -> None:
+        with get_sessionmaker()() as job_db:
+            job_rule = job_db.get(Rule, rule_id)
+            job_account = job_db.scalar(select(GmailAccount))
+            if job_rule is not None and job_account is not None:
+                engine.execute(
+                    job_db, job_rule, sync.make_client(job_account), "manual", body.allow_up_to
+                )
+
+    if not sync.run_exclusive(job, background=_background(), name="rule-run"):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A sync or another rule is running. Try again shortly."
+        )
+    return RunStartOut(started=True)
+
+
+def _background() -> bool:
+    """Rule runs go to a background thread (tests run them inline)."""
+    return True
+
+
+def _detail(db: Session, run: RuleRun, rule: Rule) -> RunDetailOut:
+    items = db.scalars(
+        select(RuleRunItem).where(RuleRunItem.run_id == run.id).order_by(RuleRunItem.id)
+    ).all()
+    return RunDetailOut(
+        **_run_out(run, rule).model_dump(),
+        items=[
+            ItemOut(
+                gmail_id=i.gmail_id,
+                from_email=i.from_email,
+                subject=i.subject,
+                received_at=i.received_at,
+                size_bytes=i.size_bytes,
+                outcome=i.outcome,
+            )
+            for i in items
+        ],
+    )
+
+
+@router.get("/rules/runs/{run_id}", response_model=RunDetailOut)
+def get_run(run_id: int, _: Admin, db: Db) -> RunDetailOut:
+    run = db.get(RuleRun, run_id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such run.")
+    return _detail(db, run, _get(db, run.rule_id))
+
+
+class EnabledIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/rules/{rule_id}/enabled", response_model=RuleOut)
+def set_enabled(rule_id: int, body: EnabledIn, request: Request, session: Admin, db: Db) -> RuleOut:
+    """Pause or resume the daily run. Doesn't change the approval."""
+    rule = _get(db, rule_id)
+    rule.enabled = body.enabled
+    audit(
+        db,
+        "rule.enabled" if rule.enabled else "rule.paused",
+        request,
+        session.user.username,
+        rule_id=rule.id,
+    )
+    db.commit()
+    return _rule_out(db, rule)
+
+
+ActivityKind = Literal["all", "actions", "security"]
+
+
+@router.get("/activity", response_model=list[ActivityOut])
+def activity(
+    _: Admin,
+    db: Db,
+    kind: ActivityKind = "all",
+    limit: int = Query(100, ge=1, le=500),
+    before: int | None = None,
+) -> list[ActivityOut]:
+    """Everything the app did, newest first (D-014): rule runs, bins, Gmail and sign-ins."""
+    query = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
+    if before:
+        query = query.where(AuditEvent.id < before)
+    if kind == "security":
+        query = query.where(
+            AuditEvent.action.startswith("login.")
+            | (AuditEvent.action == "logout")
+            | AuditEvent.action.startswith("totp.")
+            | AuditEvent.action.startswith("password.")
+        )
+    elif kind == "actions":
+        query = query.where(
+            AuditEvent.action.startswith("rule.") | AuditEvent.action.startswith("gmail.")
+        )
+    events = db.scalars(query).all()
+    out = []
+    for e in events:
+        detail = dict(e.detail or {})
+        detail.pop("gmail_ids", None)  # can be thousands; the run's items have them
+        out.append(
+            ActivityOut(
+                id=e.id, created_at=e.created_at, actor=e.actor, action=e.action, detail=detail
+            )
+        )
+    return out

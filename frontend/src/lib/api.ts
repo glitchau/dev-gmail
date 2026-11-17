@@ -42,6 +42,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
+  put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
+  delete: <T>(path: string) => request<T>("DELETE", path),
 };
 
 export type Me = {
@@ -126,3 +128,84 @@ export type LargeRow = {
 
 export type BinPreview = { count: number; bytes: number; starred_kept: number };
 export type BinResult = { binned: number; bytes: number; failed: number };
+
+export type RuleAction = "trash" | "label" | "mark_read" | "remove_inbox";
+export type Category = "primary" | "social" | "promotions" | "updates" | "forums";
+
+export type RuleConditions = {
+  senders: string[];
+  subject: string;
+  words: string;
+  category: Category | null;
+  label: string;
+  older_than_days: number | null;
+  larger_than_mb: number | null;
+  has_attachment: boolean;
+  unread: boolean | null;
+};
+
+export type RuleDefinition = {
+  conditions: RuleConditions;
+  extra_query: string;
+  actions: RuleAction[];
+  label_name: string;
+  include_important: boolean;
+};
+
+export type RunStatus = "running" | "preview" | "done" | "partial" | "needs_approval" | "error";
+
+export type Rule = {
+  id: number;
+  name: string;
+  enabled: boolean;
+  definition: RuleDefinition;
+  query: string;
+  approved: boolean;
+  approved_at: string | null;
+  pending_count: number | null;
+  created_at: string;
+  updated_at: string;
+  last_run_at: string | null;
+  last_run_status: RunStatus | null;
+  stats: { runs: number; acted: number; bytes: number };
+};
+
+export type RuleRun = {
+  id: number;
+  rule_id: number;
+  trigger: "preview" | "manual" | "schedule";
+  status: RunStatus;
+  query: string;
+  started_at: string;
+  finished_at: string | null;
+  matched: number;
+  acted: number;
+  failed: number;
+  skipped: number;
+  bytes: number;
+  error: string | null;
+  current: boolean;
+  cap: number;
+};
+
+export type RunItem = {
+  gmail_id: string;
+  from_email: string;
+  subject: string;
+  received_at: string | null;
+  size_bytes: number;
+  outcome: "sample" | "done" | "failed" | "skipped";
+};
+
+export type RuleDetail = Rule & { runs: RuleRun[] };
+export type RunDetail = RuleRun & { items: RunItem[] };
+export type RuleTemplate = { id: string; name: string; definition: RuleDefinition };
+export type RunStart = { started: boolean; over_cap: boolean; matched: number | null; cap: number };
+
+export type ActivityEvent = {
+  id: number;
+  created_at: string;
+  actor: string | null;
+  action: string;
+  detail: Record<string, unknown>;
+};

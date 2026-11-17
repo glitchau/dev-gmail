@@ -7,7 +7,8 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Alembic, PostgreSQL; uv.
   Frontend: React 19 + TypeScript + Vite + Tailwind 4, TanStack Query, React Router, lucide icons.
   One Docker image serves both (D-003).
-- Status: phases 1 (foundation) and 2 (Gmail connect, sync, analysis) done; phase 3 (rules) next.
+- Status: phases 1 to 3 done (foundation; Gmail connect, sync, analysis; rules and
+  activity); phase 4 (archive to the server) next.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
 
@@ -44,8 +45,11 @@ All checks pass before a commit. Tests without a local database: start a throwaw
   checks the CSRF header on writes. Only `/api/health` and the sign-in routes are public.
 - **Gmail:** scope `gmail.modify` only. Deleting is always `trash` (move to Bin), never
   `messages.delete` (D-004). Sync metadata, not bodies, unless a feature needs the body.
-- **Rules never act without a preview and approval** (D-006); every action is logged in
-  `audit_events` / the rule run tables with what it touched.
+- **Rules never act without a preview and approval** of their exact definition (D-006,
+  D-014), never on starred mail, and never on more than 500 emails without asking. Every
+  run is logged in `rule_runs` / `rule_run_items` and `audit_events`. Rules match with
+  Gmail's search (D-013): extend `app/rules/definition.py` and `tests/fake_gmail.py`
+  together.
 - **Archive files are written once and never changed** (D-007): verify the saved copy (hash)
   before the Gmail copy is binned or labelled.
 - Secrets kept in the database (TOTP secret, Gmail token) go through `app/security/crypto.py`.

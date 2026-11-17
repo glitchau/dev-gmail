@@ -1,0 +1,94 @@
+import {
+  KeyRound,
+  LogIn,
+  LogOut,
+  Mail,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
+
+import type { ActivityEvent } from "./api";
+import { formatBytes, formatNumber } from "./utils";
+
+const num = (v: unknown) => (typeof v === "number" ? v : 0);
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** A sentence and an icon for each kind of event. */
+export function describe(event: ActivityEvent): {
+  icon: LucideIcon;
+  text: string;
+  tone?: "danger";
+} {
+  const d = event.detail;
+  switch (event.action) {
+    case "rule.run": {
+      const status = str(d.status);
+      const rule = `"${str(d.rule)}"`;
+      const how = str(d.trigger) === "schedule" ? "daily run" : "run";
+      if (status === "needs_approval")
+        return {
+          icon: Workflow,
+          text: `${rule} ${how}: ${formatNumber(num(d.matched))} match, waiting for your approval`,
+        };
+      if (status === "error")
+        return { icon: Workflow, text: `${rule} ${how} failed`, tone: "danger" };
+      const binned = Array.isArray(d.actions) && d.actions.includes("trash");
+      return {
+        icon: Workflow,
+        text:
+          `${rule} ${how}: ${formatNumber(num(d.acted))} emails ${binned ? "moved to the Bin" : "tidied"}` +
+          (binned && num(d.bytes) ? ` (${formatBytes(num(d.bytes))})` : "") +
+          (num(d.failed) ? `, ${num(d.failed)} failed` : ""),
+      };
+    }
+    case "rule.created":
+      return { icon: Workflow, text: `Rule "${str(d.name)}" created` };
+    case "rule.updated":
+      return {
+        icon: Workflow,
+        text: `Rule #${num(d.rule_id)} changed${d.approval_reset ? " (needs approval again)" : ""}`,
+      };
+    case "rule.approved":
+      return {
+        icon: ShieldCheck,
+        text: `Rule #${num(d.rule_id)} approved (${formatNumber(num(d.matched))} matched)`,
+      };
+    case "rule.deleted":
+      return { icon: Workflow, text: `Rule "${str(d.name)}" deleted` };
+    case "rule.paused":
+      return { icon: Workflow, text: `Rule #${num(d.rule_id)} paused` };
+    case "rule.enabled":
+      return { icon: Workflow, text: `Rule #${num(d.rule_id)} resumed` };
+    case "rule.run_requested":
+      return { icon: Workflow, text: `Run now for rule #${num(d.rule_id)}` };
+    case "gmail.bin_sender":
+      return {
+        icon: Trash2,
+        text: `${formatNumber(num(d.binned))} emails from ${str(d.sender)} moved to the Bin (${formatBytes(num(d.bytes))})`,
+      };
+    case "gmail.connected":
+      return { icon: Mail, text: `Gmail connected: ${str(d.email)}` };
+    case "gmail.disconnected":
+      return { icon: Mail, text: `Gmail disconnected: ${str(d.email)}` };
+    case "gmail.sync_started":
+      return { icon: RefreshCw, text: d.full ? "Full re-sync started" : "Sync started" };
+    case "login.succeeded":
+      return { icon: LogIn, text: "Signed in" };
+    case "login.failed":
+      return { icon: ShieldAlert, text: "Wrong password", tone: "danger" };
+    case "login.code_failed":
+      return { icon: ShieldAlert, text: "Wrong authenticator code", tone: "danger" };
+    case "logout":
+      return { icon: LogOut, text: "Signed out" };
+    case "totp.enabled":
+      return { icon: ShieldCheck, text: "Two-step sign-in set up" };
+    case "password.changed":
+      return { icon: KeyRound, text: "Password changed" };
+    default:
+      return { icon: Workflow, text: event.action };
+  }
+}

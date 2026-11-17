@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, LoaderCircle, MailX, Paperclip, Search, Trash2 } from "lucide-react";
+import {
+  ExternalLink,
+  LoaderCircle,
+  MailX,
+  Paperclip,
+  Search,
+  Trash2,
+  Workflow,
+} from "lucide-react";
+import { Link } from "react-router";
 import { useState } from "react";
 
 import { Bar, BarList } from "@/components/bars";
@@ -235,6 +244,14 @@ function SenderTable({
                   >
                     <ExternalLink className="size-4" />
                   </a>
+                  <Link
+                    to={`/rules/new?sender=${encodeURIComponent(row.key)}`}
+                    title="Make a rule for this sender"
+                    aria-label={`Make a rule for ${row.key}`}
+                    className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <Workflow className="size-4" />
+                  </Link>
                   {onBin && (
                     <Button
                       variant="ghost"

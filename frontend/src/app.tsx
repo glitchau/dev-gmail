@@ -6,7 +6,10 @@ import { useAuth } from "@/lib/auth";
 import { LoginPage } from "@/routes/login";
 import { OverviewPage } from "@/routes/overview";
 import { AnalysisPage } from "@/routes/analysis";
-import { ActivityPage, ArchivePage, RulesPage } from "@/routes/placeholders";
+import { ActivityPage } from "@/routes/activity";
+import { ArchivePage } from "@/routes/placeholders";
+import { RuleEditorPage } from "@/routes/rule-editor";
+import { RulesPage } from "@/routes/rules";
 import { SettingsPage } from "@/routes/settings";
 
 export function App() {
@@ -32,6 +35,8 @@ export function App() {
         <Route index element={<OverviewPage />} />
         <Route path="analysis" element={<AnalysisPage />} />
         <Route path="rules" element={<RulesPage />} />
+        <Route path="rules/new" element={<RuleEditorPage />} />
+        <Route path="rules/:id" element={<RuleEditorPage />} />
         <Route path="archive" element={<ArchivePage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="settings" element={<SettingsPage />} />
