@@ -129,7 +129,8 @@ export type LargeRow = {
 export type BinPreview = { count: number; bytes: number; starred_kept: number };
 export type BinResult = { binned: number; bytes: number; failed: number };
 
-export type RuleAction = "trash" | "label" | "mark_read" | "remove_inbox";
+export type RuleAction = "trash" | "label" | "mark_read" | "remove_inbox" | "archive";
+export type ArchiveMode = "bin" | "keep" | "label";
 export type Category = "primary" | "social" | "promotions" | "updates" | "forums";
 
 export type RuleConditions = {
@@ -150,6 +151,7 @@ export type RuleDefinition = {
   actions: RuleAction[];
   label_name: string;
   include_important: boolean;
+  archive_mode: ArchiveMode;
 };
 
 export type RunStatus = "running" | "preview" | "done" | "partial" | "needs_approval" | "error";
@@ -209,3 +211,103 @@ export type ActivityEvent = {
   action: string;
   detail: Record<string, unknown>;
 };
+
+export type ArchiveSummary = {
+  messages: number;
+  bytes: number;
+  attachments: number;
+  oldest: string | null;
+  newest: string | null;
+  disk_free: number;
+  min_free: number;
+  running_job: number | null;
+};
+
+export type GmailAction = "binned" | "labelled" | "kept" | "kept_starred";
+
+export type ArchiveFound = {
+  gmail_id: string;
+  from_name: string;
+  from_email: string;
+  subject: string;
+  received_at: string;
+  size_bytes: number;
+  has_attachments: boolean;
+  is_starred: boolean;
+  archived: boolean;
+  gmail_action: GmailAction | null;
+};
+
+export type ArchiveSearch = {
+  query: string;
+  total: number;
+  more: boolean;
+  cap: number;
+  items: ArchiveFound[];
+};
+
+export type ArchiveJob = {
+  id: number;
+  status: "running" | "done" | "partial" | "error";
+  mode: ArchiveMode;
+  label_name: string;
+  query: string;
+  requested: number;
+  done: number;
+  skipped: number;
+  failed: number;
+  bytes: number;
+  failures: { gmail_id: string; error: string }[];
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+};
+
+export type ArchivedItem = {
+  id: number;
+  gmail_id: string;
+  from_name: string;
+  from_email: string;
+  subject: string;
+  received_at: string;
+  size_bytes: number;
+  has_attachments: boolean;
+  label_names: string[];
+  archived_at: string;
+  source: "manual" | "rule";
+  gmail_action: GmailAction;
+  restored_at: string | null;
+};
+
+export type ArchivedPage = {
+  total: number;
+  page: number;
+  page_size: number;
+  items: ArchivedItem[];
+};
+
+export type ArchivedAttachment = {
+  id: number;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  inline: boolean;
+};
+
+export type ArchivedDetail = ArchivedItem & {
+  to_addrs: string;
+  cc_addrs: string;
+  label_ids: string[];
+  sha256: string;
+  path: string;
+  has_html: boolean;
+  text: string | null;
+  text_cut: boolean;
+  attachments: ArchivedAttachment[];
+  restored_gmail_id: string | null;
+  restored_how: "untrash" | "insert" | null;
+  job_id: number | null;
+  rule_run_id: number | null;
+};
+
+export type RestoreResult = { how: "untrash" | "insert"; gmail_id: string };

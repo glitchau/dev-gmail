@@ -1,4 +1,7 @@
 import {
+  Archive,
+  ArchiveRestore,
+  Download,
   KeyRound,
   LogIn,
   LogOut,
@@ -37,6 +40,15 @@ export function describe(event: ActivityEvent): {
       if (status === "error")
         return { icon: Workflow, text: `${rule} ${how} failed`, tone: "danger" };
       const binned = Array.isArray(d.actions) && d.actions.includes("trash");
+      if (Array.isArray(d.actions) && d.actions.includes("archive"))
+        return {
+          icon: Archive,
+          text:
+            `${rule} ${how}: ${formatNumber(num(d.acted))} emails archived` +
+            (num(d.failed) ? `, ${num(d.failed)} failed` : "") +
+            (str(d.error) ? ` (${str(d.error)})` : ""),
+          tone: str(d.error) ? "danger" : undefined,
+        };
       return {
         icon: Workflow,
         text:
@@ -69,6 +81,30 @@ export function describe(event: ActivityEvent): {
       return {
         icon: Trash2,
         text: `${formatNumber(num(d.binned))} emails from ${str(d.sender)} moved to the Bin (${formatBytes(num(d.bytes))})`,
+      };
+    case "archive.job": {
+      const mode =
+        str(d.mode) === "bin" ? ", then binned" : str(d.mode) === "label" ? ", then labelled" : "";
+      if (str(d.status) === "error")
+        return { icon: Archive, text: "Archiving failed", tone: "danger" };
+      return {
+        icon: Archive,
+        text:
+          `${formatNumber(num(d.archived))} emails archived${mode} (${formatBytes(num(d.bytes))})` +
+          (num(d.failed) ? `, ${num(d.failed)} failed` : ""),
+      };
+    }
+    case "archive.requested":
+      return { icon: Archive, text: `Archiving ${formatNumber(num(d.count))} emails` };
+    case "archive.restored":
+      return {
+        icon: ArchiveRestore,
+        text: `Put back into Gmail: "${str(d.subject)}"${str(d.how) === "untrash" ? " (out of the Bin)" : ""}`,
+      };
+    case "archive.exported":
+      return {
+        icon: Download,
+        text: `${formatNumber(num(d.count))} archived emails downloaded as a zip`,
       };
     case "gmail.connected":
       return { icon: Mail, text: `Gmail connected: ${str(d.email)}` };

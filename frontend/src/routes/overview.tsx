@@ -133,7 +133,7 @@ export function OverviewPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <CardTitle>Getting started</CardTitle>
-            <Badge tone="accent">Phase 3 of 5</Badge>
+            <Badge tone="accent">Phase 4 of 5</Badge>
           </div>
           <CardDescription>The steps to a tidy mailbox.</CardDescription>
         </CardHeader>
@@ -163,6 +163,11 @@ export function OverviewPage() {
               done={(data?.active_rules ?? 0) > 0}
               title="Create your first rule"
               text="For example: bin job adverts older than 14 days (a template)."
+            />
+            <Step
+              done={(data?.archive.messages ?? 0) > 0}
+              title="Archive what you want to keep"
+              text="Saved on your server as the original .eml, checked, then binned in Gmail if you like."
             />
           </ol>
           <div className="mt-6 flex flex-wrap gap-2">

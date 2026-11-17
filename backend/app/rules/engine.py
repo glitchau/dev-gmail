@@ -14,10 +14,11 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.archive import store
 from app.config import get_settings
 from app.gmail.client import GmailApiError, GmailClient
 from app.gmail.parse import parse_metadata
-from app.models import AuditEvent, Message, Rule, RuleRun, RuleRunItem
+from app.models import ArchivedMessage, AuditEvent, Message, Rule, RuleRun, RuleRunItem
 from app.rules.definition import RuleDefinition, build_query
 
 log = logging.getLogger(__name__)
@@ -66,14 +67,33 @@ def _audit(db: Session, rule: Rule, run: RuleRun) -> None:
                 "failed": run.failed,
                 "bytes": run.bytes,
                 "actions": _definition(rule).actions,
+                "archive_mode": _definition(rule).archive_mode,
+                "error": run.error,
             },
         )
     )
 
 
+def _still_to_do(db: Session, defn: RuleDefinition, ids: list[str]) -> list[str]:
+    """Archive-and-keep rules leave out what is already in the archive (Gmail can't tell)."""
+    if "archive" not in defn.actions or defn.archive_mode != "keep":
+        return ids
+    archived: set[str] = set()
+    for start in range(0, len(ids), 1000):
+        archived.update(
+            db.scalars(
+                select(ArchivedMessage.gmail_id).where(
+                    ArchivedMessage.gmail_id.in_(ids[start : start + 1000])
+                )
+            )
+        )
+    return [i for i in ids if i not in archived]
+
+
 def preview(db: Session, rule: Rule, client: GmailClient) -> RuleRun:
     """What the rule matches right now, with a sample. Changes nothing in Gmail."""
-    query = build_query(_definition(rule))
+    defn = _definition(rule)
+    query = build_query(defn)
     run = RuleRun(
         rule_id=rule.id,
         trigger="preview",
@@ -83,7 +103,7 @@ def preview(db: Session, rule: Rule, client: GmailClient) -> RuleRun:
     )
     db.add(run)
     db.flush()
-    ids = list(client.list_ids(query))
+    ids = _still_to_do(db, defn, list(client.list_ids(query)))
     run.matched = len(ids)
     for message in _fetch(client, ids[:SAMPLE]):
         row = parse_metadata(message) if message else None
@@ -92,13 +112,6 @@ def preview(db: Session, rule: Rule, client: GmailClient) -> RuleRun:
     run.finished_at = _now()
     db.commit()
     return run
-
-
-def _label_id(client: GmailClient, name: str) -> str:
-    for label in client.labels():
-        if label["name"].lower() == name.lower():
-            return label["id"]
-    return client.create_label(name)["id"]
 
 
 def execute(
@@ -119,7 +132,7 @@ def execute(
     db.add(run)
     db.commit()
     try:
-        ids = list(client.list_ids(query))
+        ids = _still_to_do(db, defn, list(client.list_ids(query)))
         run.matched = len(ids)
         limit = max(allow_up_to or CAP, CAP)
         if len(ids) > limit:
@@ -159,7 +172,19 @@ def _act(
 
     done: list[dict] = []
     failed: list[dict] = []
-    if "trash" in defn.actions:
+    if "archive" in defn.actions:
+        result = store.archive_many(
+            db, client, rows, defn.archive_mode, defn.label_name, source="rule",
+            rule_run_id=run.id,
+        )  # fmt: skip
+        done = [o.row for o in result.done]
+        failed = [o.row for o in result.failed]
+        run.skipped += len(result.gone)
+        run.error = result.stopped
+        if result.stopped:  # the disk is nearly full: the rest wait for the next run
+            handled = {o.row["gmail_id"] for o in result.outcomes}
+            run.skipped += sum(1 for r in rows if r["gmail_id"] not in handled)
+    elif "trash" in defn.actions:
 
         def trash(row: dict) -> tuple[dict, bool]:
             try:
@@ -177,7 +202,7 @@ def _act(
     elif rows:
         add, remove = [], []
         if "label" in defn.actions:
-            add.append(_label_id(client, defn.label_name))
+            add.append(store.label_id(client, defn.label_name))
         if "mark_read" in defn.actions:
             remove.append("UNREAD")
         if "remove_inbox" in defn.actions:
@@ -198,7 +223,7 @@ def _act(
     run.acted = len(done)
     run.failed = len(failed)
     run.bytes = sum(r["size_bytes"] for r in done)
-    run.status = "partial" if failed else "done"
+    run.status = "partial" if failed or run.error else "done"
 
 
 def _update_local(db: Session, rows: list[dict], add: list[str], remove: list[str]) -> None:

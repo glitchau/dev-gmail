@@ -1,7 +1,6 @@
 """Health (for the deploy and Docker) and the overview figures."""
 
 from datetime import datetime
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -10,9 +9,8 @@ from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
 from app import __version__
-from app.config import get_settings
 from app.db import get_db
-from app.models import AuthSession, GmailAccount, Message, Rule
+from app.models import ArchivedMessage, AuthSession, GmailAccount, Message, Rule
 from app.security.sessions import require_admin
 
 router = APIRouter(tags=["system"])
@@ -50,15 +48,11 @@ def health(db: Annotated[Session, Depends(get_db)]) -> HealthOut:
     return HealthOut(status="ok", version=__version__)
 
 
-def _archive_usage(root: Path) -> ArchiveOut:
-    messages = size = 0
-    if root.is_dir():
-        for path in root.rglob("*"):
-            if path.is_file():
-                size += path.stat().st_size
-                if path.suffix == ".eml":
-                    messages += 1
-    return ArchiveOut(messages=messages, bytes=size)
+def _archive_usage(db: Session) -> ArchiveOut:
+    count, size = db.execute(
+        select(func.count(), func.coalesce(func.sum(ArchivedMessage.size_bytes), 0))
+    ).one()
+    return ArchiveOut(messages=count, bytes=int(size))
 
 
 @router.get("/overview", response_model=OverviewOut)
@@ -81,7 +75,7 @@ def overview(
         mailbox_bytes=int(size),
         mailbox_unread=int(unread),
         last_sync_at=account.last_sync_at if account else None,
-        archive=_archive_usage(get_settings().archive_dir),
+        archive=_archive_usage(db),
         active_rules=sum(1 for r in rules if r.approved),
         version=__version__,
     )

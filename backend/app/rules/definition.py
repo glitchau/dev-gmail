@@ -12,7 +12,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-Action = Literal["trash", "label", "mark_read", "remove_inbox"]
+Action = Literal["trash", "label", "mark_read", "remove_inbox", "archive"]
+# After archiving, what happens to the Gmail copy (D-007, D-016).
+ArchiveMode = Literal["bin", "keep", "label"]
 Category = Literal["primary", "social", "promotions", "updates", "forums"]
 GMAIL_CATEGORY = {"primary": "primary", "social": "social", "promotions": "promotions",
                   "updates": "updates", "forums": "forums"}  # fmt: skip
@@ -64,13 +66,20 @@ class RuleDefinition(BaseModel):
     actions: list[Action] = Field(min_length=1)
     label_name: str = Field("", max_length=100)
     include_important: bool = False
+    archive_mode: ArchiveMode = "bin"
 
     @model_validator(mode="after")
     def _check(self) -> "RuleDefinition":
         actions = list(dict.fromkeys(self.actions))
         if "trash" in actions and len(actions) > 1:
             raise ValueError("Move to Bin can't be combined with other actions")
-        if "label" in actions:
+        if "archive" in actions and len(actions) > 1:
+            raise ValueError(
+                "Archive can't be combined with other actions; choose what happens in Gmail after"
+            )
+        if "archive" not in actions:
+            self.archive_mode = "bin"
+        if "label" in actions or ("archive" in actions and self.archive_mode == "label"):
             self.label_name = self.label_name.strip()
             if not self.label_name:
                 raise ValueError("Add a label needs the label's name")
@@ -132,7 +141,12 @@ def build_query(defn: RuleDefinition) -> str:
     terms.append("-is:starred")
     if not defn.include_important:
         terms.append("-is:important")
-    if "trash" not in defn.actions:
+    if "archive" in defn.actions:
+        # Binned mail leaves the search by itself; labelled mail is left out here; mail archived
+        # and kept is left out by the engine, which knows what is in the archive.
+        if defn.archive_mode == "label":
+            terms.append("-" + _label_term(defn.label_name))
+    elif "trash" not in defn.actions:
         todo = []
         if "remove_inbox" in defn.actions:
             todo.append("in:inbox")
@@ -145,8 +159,15 @@ def build_query(defn: RuleDefinition) -> str:
 
 
 def definition_hash(defn: RuleDefinition) -> str:
-    """Changes whenever anything that decides what the rule does changes (D-006: re-approve)."""
-    payload = json.dumps(defn.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    """Changes whenever anything that decides what the rule does changes (D-006: re-approve).
+
+    archive_mode only counts for archiving rules, so rules approved before it existed keep their
+    hash and their approval.
+    """
+    data = defn.model_dump(mode="json")
+    if "archive" not in defn.actions:
+        data.pop("archive_mode")
+    payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -172,6 +193,14 @@ TEMPLATES: dict[str, dict] = {
         "definition": {
             "conditions": {"category": "promotions", "older_than_days": 30},
             "actions": ["trash"],
+        },
+    },
+    "archive-large": {
+        "name": "Archive emails over 10 MB older than a year",
+        "definition": {
+            "conditions": {"larger_than_mb": 10, "older_than_days": 365},
+            "actions": ["archive"],
+            "archive_mode": "bin",
         },
     },
     "read-social": {

@@ -6,6 +6,7 @@ import { Badge, Card } from "@/components/ui";
 import { api, type Rule, type RuleTemplate } from "@/lib/api";
 import {
   ACTION_LABEL,
+  ARCHIVE_MODE_LABEL,
   RUN_STATUS_LABEL,
   ruleState,
   STATE_LABEL,
@@ -37,7 +38,11 @@ function RuleCard({ rule }: { rule: Rule }) {
           </Badge>
           {rule.definition.actions.map((a) => (
             <Badge key={a} tone="accent">
-              {a === "label" ? `Label "${rule.definition.label_name}"` : ACTION_LABEL[a]}
+              {a === "label"
+                ? `Label "${rule.definition.label_name}"`
+                : a === "archive"
+                  ? `Archive, ${ARCHIVE_MODE_LABEL[rule.definition.archive_mode].toLowerCase()}`
+                  : ACTION_LABEL[a]}
             </Badge>
           ))}
         </div>

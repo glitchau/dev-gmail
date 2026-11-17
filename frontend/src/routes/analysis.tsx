@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
   ExternalLink,
   LoaderCircle,
   MailX,
@@ -245,6 +246,16 @@ function SenderTable({
                     <ExternalLink className="size-4" />
                   </a>
                   <Link
+                    to={`/archive/new?q=${encodeURIComponent(
+                      group === "sender" ? `from:${row.key}` : `from:@${row.key}`,
+                    )}`}
+                    title="Archive their emails"
+                    aria-label={`Archive emails from ${row.key}`}
+                    className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <Archive className="size-4" />
+                  </Link>
+                  <Link
                     to={`/rules/new?sender=${encodeURIComponent(row.key)}`}
                     title="Make a rule for this sender"
                     aria-label={`Make a rule for ${row.key}`}
@@ -389,15 +400,30 @@ function LargestTab() {
   });
   return (
     <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <p className="text-sm text-muted-foreground">
+          Big emails are usually attachments: archive them to keep a copy and free the space.
+        </p>
+        <Link
+          to={`/archive/new?q=${encodeURIComponent("larger:10M")}`}
+          className="inline-flex h-8 items-center gap-2 rounded-lg border bg-card px-3 text-sm hover:bg-muted"
+        >
+          <Archive className="size-4" />
+          Archive emails over 10 MB
+        </Link>
+      </div>
       {rows.data ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto border-t">
           <table className="w-full min-w-[40rem] text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="border-b">
                 <th className="px-5 py-2 font-medium">Email</th>
                 <th className="px-3 py-2 font-medium">From</th>
                 <th className="px-3 py-2 font-medium">Date</th>
-                <th className="px-5 py-2 text-right font-medium">Size</th>
+                <th className="px-3 py-2 text-right font-medium">Size</th>
+                <th className="px-5 py-2">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -423,8 +449,18 @@ function LargestTab() {
                     {row.from_name || row.from_email}
                   </td>
                   <td className="px-3 py-2.5 tabular-nums">{formatDate(row.received_at)}</td>
-                  <td className="px-5 py-2.5 text-right font-medium tabular-nums">
+                  <td className="px-3 py-2.5 text-right font-medium tabular-nums">
                     {formatBytes(row.size_bytes)}
+                  </td>
+                  <td className="px-5 py-2.5 text-right">
+                    <Link
+                      to={`/archive/new?ids=${row.gmail_id}`}
+                      title="Archive this email"
+                      aria-label={`Archive ${row.subject || "this email"}`}
+                      className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <Archive className="size-4" />
+                    </Link>
                   </td>
                 </tr>
               ))}

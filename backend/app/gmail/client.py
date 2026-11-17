@@ -1,7 +1,9 @@
 """The Gmail REST API, just the calls this app makes. Thread-safe: syncs use several threads.
 
-What it can change: move to the Bin (`trash`), labels and read/unread (`batch_modify`), and
-create labels. There is deliberately no permanent delete (D-004).
+What it can change: move to the Bin (`trash`) and back (`untrash`), labels and read/unread
+(`batch_modify`), create labels, and put an archived email back (`insert_raw`, D-019). There is
+deliberately no permanent delete (D-004). Whole messages (`download_raw`, for the archive) are
+streamed, never held in memory.
 
 Gmail limits each user to 15,000 "quota units" a minute, and each call has a cost (reading one
 message's metadata is 5). Every call first takes its cost from one budget shared by all threads
@@ -13,7 +15,7 @@ if Gmail still says slow down, the call waits (Retry-After, or growing pauses) a
 import random
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
 import httpx
 
@@ -21,6 +23,7 @@ from app.config import get_settings
 from app.gmail import oauth
 
 BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
+UPLOAD_BASE = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
 METADATA_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe"]
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 RATE_LIMIT_REASONS = (
@@ -42,6 +45,8 @@ COST = {
     "create_label": 5,
     "batch_modify": 50,
     "trash": 5,
+    "untrash": 5,
+    "insert": 25,
 }
 
 
@@ -151,16 +156,36 @@ class GmailClient:
         cost: int,
         params: dict | None = None,
         json: dict | None = None,
+        *,
+        base: str = BASE,
+        content: Callable[[], Iterable[bytes]] | None = None,
+        headers: dict[str, str] | None = None,
+        sink: Callable[[Iterator[bytes]], None] | None = None,
     ) -> dict:
+        """One call, with the quota budget and retries.
+
+        content: makes the request body afresh for each attempt (an upload). sink: receives a
+        successful response's body in pieces instead of it being read as JSON (a download); it
+        is called again from the start if the call is retried.
+        """
         quota = self._quota or budget()
         refreshed = False
         for attempt in range(ATTEMPTS):
             quota.take(cost)
-            headers = {"Authorization": f"Bearer {self._access_token()}"}
+            request_headers = {"Authorization": f"Bearer {self._access_token()}", **(headers or {})}
             try:
-                response = self._http.request(
-                    method, BASE + path, params=params, json=json, headers=headers
-                )
+                with self._http.stream(
+                    method,
+                    base + path,
+                    params=params,
+                    json=json,
+                    content=content() if content else None,
+                    headers=request_headers,
+                ) as response:
+                    if sink is not None and response.status_code < 400:
+                        sink(response.iter_bytes())
+                        return {}
+                    response.read()
             except httpx.HTTPError as exc:
                 if attempt == ATTEMPTS - 1:
                     raise GmailApiError(0, f"Could not reach Gmail: {exc}") from exc
@@ -268,6 +293,43 @@ class GmailClient:
     def trash(self, message_id: str) -> None:
         """Move one message to the Bin (Gmail deletes it for good after 30 days)."""
         self._request("POST", f"/messages/{message_id}/trash", COST["trash"])
+
+    def untrash(self, message_id: str) -> None:
+        """Take one message out of the Bin, back where it was."""
+        self._request("POST", f"/messages/{message_id}/untrash", COST["untrash"])
+
+    def download_raw(self, message_id: str, sink: Callable[[Iterator[bytes]], None]) -> bool:
+        """Stream the original message to `sink` as Gmail's JSON ({"raw": "<base64url>"}).
+
+        False if the message is gone. The archive decodes it on the way to disk (app.archive).
+        """
+        try:
+            self._request(
+                "GET",
+                f"/messages/{message_id}",
+                COST["get"],
+                {"format": "raw", "fields": "raw", "prettyPrint": "false"},
+                sink=sink,
+            )
+        except GmailApiError as exc:
+            if exc.status == 404:
+                return False
+            raise
+        return True
+
+    def insert_raw(self, chunks: Callable[[], Iterable[bytes]], size: int) -> str:
+        """Put an RFC 822 message into the mailbox (like IMAP APPEND, no spam check), dated by
+        its Date header. It has no labels yet: add them with batch_modify. Returns its id."""
+        answer = self._request(
+            "POST",
+            "/messages",
+            COST["insert"],
+            {"uploadType": "media", "internalDateSource": "dateHeader"},
+            base=UPLOAD_BASE,
+            content=chunks,
+            headers={"Content-Type": "message/rfc822", "Content-Length": str(size)},
+        )
+        return str(answer["id"])
 
 
 def _message(response: httpx.Response) -> str:

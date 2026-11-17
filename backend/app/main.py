@@ -11,7 +11,8 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from app import __version__
-from app.api import analysis, auth, gmail, rules, system
+from app.api import analysis, archive, auth, gmail, rules, system
+from app.archive import jobs as archive_jobs
 from app.config import get_settings
 from app.gmail import sync
 from app.gmail.client import GmailApiError
@@ -43,6 +44,7 @@ class SecurityHeaders(BaseHTTPMiddleware):
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """The daily Gmail sync (D-010) runs in this process (D-003)."""
     stop = threading.Event()
+    archive_jobs.reset_interrupted()
     if get_settings().scheduler_enabled:
         sync.reset_interrupted()
         threading.Thread(
@@ -78,6 +80,7 @@ def create_app() -> FastAPI:
     app.include_router(gmail.router, prefix="/api")
     app.include_router(analysis.router, prefix="/api")
     app.include_router(rules.router, prefix="/api")
+    app.include_router(archive.router, prefix="/api")
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     def api_not_found(path: str) -> JSONResponse:

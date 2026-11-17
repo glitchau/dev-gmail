@@ -23,13 +23,13 @@ import {
   CardHeader,
   CardTitle,
   Input,
-  Label,
 } from "@/components/ui";
+import { ConditionFields, Field } from "@/components/condition-fields";
 import { Dialog } from "@/components/ui/dialog";
 import {
   api,
   ApiError,
-  type Category,
+  type ArchiveMode,
   type Rule,
   type RuleAction,
   type RuleDefinition,
@@ -38,47 +38,19 @@ import {
   type RunDetail,
   type RunStart,
 } from "@/lib/api";
-import { ACTION_LABEL, emptyDefinition, parseSenders, RUN_STATUS_LABEL } from "@/lib/rules";
+import { ACTION_LABEL, ARCHIVE_MODE_LABEL, emptyDefinition, RUN_STATUS_LABEL } from "@/lib/rules";
 import { cn, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/utils";
 
-const CATEGORIES: { value: Category; label: string }[] = [
-  { value: "primary", label: "Primary" },
-  { value: "social", label: "Social" },
-  { value: "promotions", label: "Promotions" },
-  { value: "updates", label: "Updates" },
-  { value: "forums", label: "Forums" },
-];
 const CHANGE_ACTIONS: RuleAction[] = ["label", "mark_read", "remove_inbox"];
-const select =
-  "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:border-ring focus-visible:outline-none";
+type Kind = "trash" | "archive" | "tidy";
+const KINDS: { id: Kind; label: string; hint: string }[] = [
+  { id: "trash", label: "Move to Bin", hint: "Gmail keeps it 30 days, then deletes it." },
+  { id: "archive", label: "Archive", hint: "Save it on your server, then bin, keep or label it." },
+  { id: "tidy", label: "Keep, but tidy", hint: "Label, mark read, take out of the Inbox." },
+];
 
 function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
-}
-
-function Field({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
-  );
-}
-
-function numberOrNull(value: string): number | null {
-  const n = Number(value);
-  return value.trim() === "" || !Number.isFinite(n) || n <= 0 ? null : n;
 }
 
 /** The Gmail search the form builds, from the server (the one place it is built). */
@@ -111,19 +83,29 @@ function RuleForm({
   const queryClient = useQueryClient();
   const [name, setName] = useState(initialName);
   const [def, setDef] = useState<RuleDefinition>(initial);
-  const [sendersText, setSendersText] = useState(initial.conditions.senders.join(", "));
   const built = useBuiltQuery(def);
-  const c = def.conditions;
-  const binning = def.actions.includes("trash");
+  const kind: Kind = def.actions.includes("trash")
+    ? "trash"
+    : def.actions.includes("archive")
+      ? "archive"
+      : "tidy";
 
-  const setCond = <K extends keyof RuleDefinition["conditions"]>(
-    key: K,
-    value: RuleDefinition["conditions"][K],
-  ) => setDef((d) => ({ ...d, conditions: { ...d.conditions, [key]: value } }));
+  const setKind = (next: Kind) =>
+    setDef((d) => ({
+      ...d,
+      actions:
+        next === "trash"
+          ? ["trash"]
+          : next === "archive"
+            ? ["archive"]
+            : kind === "tidy"
+              ? d.actions
+              : ["mark_read"],
+    }));
 
   const toggleChange = (action: RuleAction) =>
     setDef((d) => {
-      const current: RuleAction[] = d.actions.filter((a) => a !== "trash");
+      const current: RuleAction[] = d.actions.filter((a) => a !== "trash" && a !== "archive");
       const next = current.includes(action)
         ? current.filter((a) => a !== action)
         : [...current, action];
@@ -168,118 +150,7 @@ function RuleForm({
               />
             </Field>
           </div>
-          <div className="md:col-span-2">
-            <Field
-              id="senders"
-              label="From"
-              hint="Addresses or domains, separated by commas: jobs@seek.com.au, linkedin.com"
-            >
-              <Input
-                id="senders"
-                value={sendersText}
-                onChange={(e) => {
-                  setSendersText(e.target.value);
-                  setCond("senders", parseSenders(e.target.value));
-                }}
-              />
-            </Field>
-          </div>
-          <Field id="subject" label="Subject contains">
-            <Input
-              id="subject"
-              value={c.subject}
-              onChange={(e) => setCond("subject", e.target.value)}
-            />
-          </Field>
-          <Field
-            id="words"
-            label="Words anywhere"
-            hint='Searched by Gmail, bodies included. "Quotes" for a phrase.'
-          >
-            <Input id="words" value={c.words} onChange={(e) => setCond("words", e.target.value)} />
-          </Field>
-          <Field id="category" label="Gmail category">
-            <select
-              id="category"
-              className={select}
-              value={c.category ?? ""}
-              onChange={(e) => setCond("category", (e.target.value || null) as Category | null)}
-            >
-              <option value="">Any</option>
-              {CATEGORIES.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="label" label="Has the Gmail label">
-            <Input id="label" value={c.label} onChange={(e) => setCond("label", e.target.value)} />
-          </Field>
-          <Field id="older" label="Older than (days)">
-            <Input
-              id="older"
-              type="number"
-              min={1}
-              max={3650}
-              inputMode="numeric"
-              value={c.older_than_days ?? ""}
-              onChange={(e) => setCond("older_than_days", numberOrNull(e.target.value))}
-            />
-          </Field>
-          <Field id="larger" label="Larger than (MB)">
-            <Input
-              id="larger"
-              type="number"
-              min={0.1}
-              max={50}
-              step={0.1}
-              value={c.larger_than_mb ?? ""}
-              onChange={(e) => setCond("larger_than_mb", numberOrNull(e.target.value))}
-            />
-          </Field>
-          <Field id="unread" label="Read or unread">
-            <select
-              id="unread"
-              className={select}
-              value={c.unread === null ? "" : c.unread ? "unread" : "read"}
-              onChange={(e) =>
-                setCond("unread", e.target.value === "" ? null : e.target.value === "unread")
-              }
-            >
-              <option value="">Either</option>
-              <option value="unread">Unread only</option>
-              <option value="read">Read only</option>
-            </select>
-          </Field>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 accent-[var(--primary)]"
-              checked={c.has_attachment}
-              onChange={(e) => setCond("has_attachment", e.target.checked)}
-            />
-            Has an attachment
-          </label>
-          <details className="md:col-span-2">
-            <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">
-              Advanced: extra Gmail search terms
-            </summary>
-            <div className="mt-3">
-              <Field
-                id="extra"
-                label="Gmail search"
-                hint="Added to the conditions, e.g. -from:boss@work.com or list:news.example.com"
-              >
-                <Input
-                  id="extra"
-                  className="font-mono"
-                  value={def.extra_query}
-                  onChange={(e) => setDef((d) => ({ ...d, extra_query: e.target.value }))}
-                />
-              </Field>
-            </div>
-          </details>
+          <ConditionFields value={def} onChange={(next) => setDef((d) => ({ ...d, ...next }))} />
         </CardContent>
       </Card>
 
@@ -289,44 +160,63 @@ function RuleForm({
           <CardDescription>Starred emails are always left alone.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Kind of action">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={binning}
-              onClick={() => setDef((d) => ({ ...d, actions: ["trash"] }))}
-              className={cn(
-                "rounded-lg border p-3 text-left text-sm transition",
-                binning ? "border-primary bg-accent text-accent-foreground" : "hover:bg-muted",
-              )}
-            >
-              <span className="font-medium">Move to Bin</span>
-              <span className="block text-xs text-muted-foreground">
-                Gmail keeps it 30 days, then deletes it.
-              </span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={!binning}
-              onClick={() =>
-                setDef((d) => ({
-                  ...d,
-                  actions: d.actions.includes("trash") ? ["mark_read"] : d.actions,
-                }))
-              }
-              className={cn(
-                "rounded-lg border p-3 text-left text-sm transition",
-                !binning ? "border-primary bg-accent text-accent-foreground" : "hover:bg-muted",
-              )}
-            >
-              <span className="font-medium">Keep, but tidy</span>
-              <span className="block text-xs text-muted-foreground">
-                Label, mark read, take out of the Inbox.
-              </span>
-            </button>
+          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Kind of action">
+            {KINDS.map((k) => (
+              <button
+                key={k.id}
+                type="button"
+                role="radio"
+                aria-checked={kind === k.id}
+                onClick={() => setKind(k.id)}
+                className={cn(
+                  "rounded-lg border p-3 text-left text-sm transition",
+                  kind === k.id
+                    ? "border-primary bg-accent text-accent-foreground"
+                    : "hover:bg-muted",
+                )}
+              >
+                <span className="font-medium">{k.label}</span>
+                <span className="block text-xs text-muted-foreground">{k.hint}</span>
+              </button>
+            ))}
           </div>
-          {!binning && (
+          {kind === "archive" && (
+            <div className="flex flex-col gap-3 rounded-lg border p-4">
+              <p className="text-sm text-muted-foreground">
+                Each email is saved on the server as its original .eml and checked. Then its Gmail
+                copy:
+              </p>
+              <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="After archiving">
+                {(Object.keys(ARCHIVE_MODE_LABEL) as ArchiveMode[]).map((mode) => (
+                  <label key={mode} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="archive-mode"
+                      className="size-4 accent-[var(--primary)]"
+                      checked={def.archive_mode === mode}
+                      onChange={() => setDef((d) => ({ ...d, archive_mode: mode }))}
+                    />
+                    {ARCHIVE_MODE_LABEL[mode]}
+                  </label>
+                ))}
+              </div>
+              {def.archive_mode === "label" && (
+                <Field
+                  id="archive-label"
+                  label="Label to add"
+                  hint="Created in Gmail if it doesn't exist."
+                >
+                  <Input
+                    id="archive-label"
+                    required
+                    value={def.label_name}
+                    onChange={(e) => setDef((d) => ({ ...d, label_name: e.target.value }))}
+                  />
+                </Field>
+              )}
+            </div>
+          )}
+          {kind === "tidy" && (
             <div className="flex flex-col gap-3 rounded-lg border p-4">
               {CHANGE_ACTIONS.map((action) => (
                 <label key={action} className="flex items-center gap-2 text-sm">

@@ -427,7 +427,7 @@ def activity(
     limit: int = Query(100, ge=1, le=500),
     before: int | None = None,
 ) -> list[ActivityOut]:
-    """Everything the app did, newest first (D-014): rule runs, bins, Gmail and sign-ins."""
+    """Everything the app did, newest first (D-014): rule runs, bins, archiving, Gmail, sign-ins."""
     query = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
     if before:
         query = query.where(AuditEvent.id < before)
@@ -440,7 +440,9 @@ def activity(
         )
     elif kind == "actions":
         query = query.where(
-            AuditEvent.action.startswith("rule.") | AuditEvent.action.startswith("gmail.")
+            AuditEvent.action.startswith("rule.")
+            | AuditEvent.action.startswith("gmail.")
+            | AuditEvent.action.startswith("archive.")
         )
     events = db.scalars(query).all()
     out = []
