@@ -30,17 +30,26 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
       `test_first_sign_in_sets_up_the_authenticator`)
 - "Make a rule" from a sender moves to phase 3, with the rules
 
-## Phase 3: Rules and activity (next)
+## Phase 3: Rules and activity (done, 2026-11-17)
 
-- Rule editor: conditions, raw Gmail query, action (Bin, archive mode, label), schedule
-- Preview (dry run) and approval; scheduler inside the app; per-run cap on how much it touches
-- Activity: every run, archive, deletion and sign-in; space freed per rule over time
-- Example to ship as a template: "Job adverts older than 14 days → Bin"
-- "Make a rule" from a sender or domain in the analysis
+- [x] Rule editor: conditions, extra Gmail search terms, the search it builds; actions Bin,
+      add a label, mark read, remove from Inbox (D-013; `backend/tests/test_rules.py`
+      `test_query_*`, `test_invalid_definitions`)
+- [x] Preview and approval of the exact definition; changes withdraw it (D-014;
+      `test_preview_changes_nothing_and_shows_a_sample`, `test_changing_a_rule_needs_a_new_approval`,
+      `test_an_old_preview_cannot_approve`, frontend `rule-editor.test.tsx`)
+- [x] Daily run after the sync, Run now, the 500 cap with confirmation (`test_daily_run_after_sync_*`,
+      `test_over_the_cap_asks_first`, `test_scheduled_run_over_the_cap_waits_for_the_owner`)
+- [x] Runs record every email touched; label / read / Inbox runs are idempotent
+      (`test_run_bins_what_matches_and_records_it`, `test_label_read_and_remove_from_inbox_*`)
+- [x] Activity page; space per run in each rule's history (`test_activity_lists_and_filters`)
+- [x] Templates, including "Job adverts older than 14 days → Bin"; "Make a rule" from a sender
+      in the analysis
 
-## Phase 4: Archive (planned)
+## Phase 4: Archive (next)
 
-- Archive selected emails or by rule: `.eml` + attachments, verify, then Bin / keep / label
+- Archive selected emails or by rule (a new rule action): `.eml` + attachments, verify, then
+  Bin / keep / label
 - Archive browser: filter by date, sender, label; search sender and subject; download
 - Incremental off-server copy of the archive (needs a web-infra change: leave the archive out of
   the nightly tarball and copy new files to the owner's PC or backup machine over Tailscale)

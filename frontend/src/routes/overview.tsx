@@ -125,7 +125,7 @@ export function OverviewPage() {
           icon={Workflow}
           label="Active rules"
           value={formatNumber(data?.active_rules ?? 0)}
-          hint="Rules arrive in phase 3"
+          hint="Approved, running daily"
         />
       </div>
 
@@ -133,7 +133,7 @@ export function OverviewPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <CardTitle>Getting started</CardTitle>
-            <Badge tone="accent">Phase 2 of 5</Badge>
+            <Badge tone="accent">Phase 3 of 5</Badge>
           </div>
           <CardDescription>The steps to a tidy mailbox.</CardDescription>
         </CardHeader>
@@ -155,14 +155,14 @@ export function OverviewPage() {
               text="Sender, subject, date, size and labels of every email (not the contents)."
             />
             <Step
-              done={false}
+              done={(data?.active_rules ?? 0) > 0}
               title="Look at the analysis"
               text="Top senders, space by year and category, unsubscribe candidates."
             />
             <Step
-              done={false}
+              done={(data?.active_rules ?? 0) > 0}
               title="Create your first rule"
-              text="Phase 3: for example, bin job adverts older than 14 days."
+              text="For example: bin job adverts older than 14 days (a template)."
             />
           </ol>
           <div className="mt-6 flex flex-wrap gap-2">

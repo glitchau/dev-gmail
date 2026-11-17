@@ -1,7 +1,7 @@
 """The Gmail REST API, just the calls this app makes. Thread-safe: syncs use several threads.
 
-Only `trash` changes anything, and it moves a message to the Bin; there is deliberately no
-permanent delete (D-004).
+What it can change: move to the Bin (`trash`), labels and read/unread (`batch_modify`), and
+create labels. There is deliberately no permanent delete (D-004).
 """
 
 import threading
@@ -42,12 +42,16 @@ class GmailClient:
                 self._expires = time.monotonic() + lifetime
             return self._token
 
-    def _request(self, method: str, path: str, params: dict | None = None) -> dict:
+    def _request(
+        self, method: str, path: str, params: dict | None = None, json: dict | None = None
+    ) -> dict:
         refreshed = False
         for attempt in range(6):
             headers = {"Authorization": f"Bearer {self._access_token()}"}
             try:
-                response = self._http.request(method, BASE + path, params=params, headers=headers)
+                response = self._http.request(
+                    method, BASE + path, params=params, json=json, headers=headers
+                )
             except httpx.HTTPError as exc:
                 if attempt == 5:
                     raise GmailApiError(0, f"Could not reach Gmail: {exc}") from exc
@@ -112,6 +116,29 @@ class GmailClient:
             if not token:
                 return
             params["pageToken"] = token
+
+    def labels(self) -> list[dict]:
+        """Every label: [{id, name, type}]."""
+        return self._request("GET", "/labels").get("labels", [])
+
+    def create_label(self, name: str) -> dict:
+        return self._request(
+            "POST",
+            "/labels",
+            json={
+                "name": name,
+                "labelListVisibility": "labelShow",
+                "messageListVisibility": "show",
+            },
+        )
+
+    def batch_modify(self, ids: list[str], add: list[str], remove: list[str]) -> None:
+        """Add and remove label ids (UNREAD, INBOX or user labels) on up to 1000 messages."""
+        self._request(
+            "POST",
+            "/messages/batchModify",
+            json={"ids": ids, "addLabelIds": add, "removeLabelIds": remove},
+        )
 
     def trash(self, message_id: str) -> None:
         """Move one message to the Bin (Gmail deletes it for good after 30 days)."""

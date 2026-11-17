@@ -118,3 +118,33 @@ entry: Date, Context, Options considered, Decision, Consequences.
   kept. The confirmation must carry the previewed count, or nothing happens (the data changed).
   Each email goes to the Bin (D-004); the audit log records the sender, the count, the space and
   every Gmail id moved.
+
+## D-013: Rules match with Gmail's own search, built from a form
+- Date: 2026-11-17
+- Context: the owner chose a form of conditions that shows the Gmail search it builds, plus an
+  Advanced box for raw search terms; actions Bin, add a label, mark read, remove from Inbox.
+- Decision: a rule's definition (`app/rules/definition.py`) is conditions (senders or domains,
+  subject words, words anywhere, category, label, older than, larger than, attachment, read
+  state) and extra raw terms, all ANDed into one Gmail search, run by Gmail when the rule runs.
+  "Words anywhere" therefore covers bodies without the app reading them. Every search adds
+  `-is:starred`, and `-is:important` unless the rule includes Important mail. Bin can't be
+  combined with other actions. For label / mark read / remove from Inbox the search also asks
+  only for mail with work left (`in:inbox OR is:unread OR -label:X`), so counts are what would
+  change and a second run does nothing. A rule needs at least one condition. Three templates
+  ship (job adverts older than 14 days, promotions older than 30 days, social notifications).
+- Consequences: the preview is exactly what Gmail matches now; local metadata isn't used to
+  decide what a rule touches.
+
+## D-014: Approval, the daily run and the 500 cap
+- Date: 2026-11-17
+- Context: the owner chose daily runs after the daily sync, and a cap of 500 emails per run
+  that asks above it.
+- Decision: approving needs a preview of the rule's exact current definition (by hash) made in
+  the last hour; any change to what the rule matches or does withdraws the approval (renaming
+  doesn't). Approved, enabled rules run one after another right after the scheduled daily
+  sync; "Run now" runs one in the background. One mailbox job (sync or rule run) at a time.
+  If more than 500 emails match, the run acts on none: a scheduled run records "waiting for
+  you" with the count, and Run now asks for confirmation and then acts on up to the confirmed
+  number. Each run re-checks every email's labels before acting, records every email it
+  touched (`rule_run_items`), updates the local metadata and writes a `rule.run` audit event,
+  which the Activity page lists.

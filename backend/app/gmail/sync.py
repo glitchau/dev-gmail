@@ -117,9 +117,14 @@ def incremental_sync(db: Session, account: GmailAccount, client: GmailClient) ->
 
 
 def run_sync(
-    kind: str = "auto", client_factory: Callable[[GmailAccount], GmailClient] | None = None
+    kind: str = "auto",
+    client_factory: Callable[[GmailAccount], GmailClient] | None = None,
+    run_rules: bool = False,
 ) -> None:
-    """One sync, start to end, in this thread. kind: auto (incremental if it can) or full."""
+    """One sync, start to end, in this thread. kind: auto (incremental if it can) or full.
+
+    run_rules: afterwards, run every approved rule (the daily scheduled sync, D-014).
+    """
     factory = client_factory or make_client
     with get_sessionmaker()() as db:
         account = db.scalar(select(GmailAccount))
@@ -147,6 +152,10 @@ def run_sync(
             account.sync_state = "idle"
             account.last_sync_at = datetime.now(UTC)
             db.commit()
+            if run_rules:
+                from app.rules.engine import run_scheduled  # noqa: PLC0415 - avoids a cycle
+
+                run_scheduled(db, client)
         except Exception as exc:  # noqa: BLE001 - recorded for the owner, then the thread ends
             log.exception("Gmail sync failed")
             db.rollback()
@@ -157,22 +166,32 @@ def run_sync(
                 db.commit()
 
 
-def start_sync(kind: str = "auto", background: bool = True) -> bool:
-    """Start a sync unless one is running. False if one already is."""
+def run_exclusive(
+    job: Callable[[], None], background: bool = True, name: str = "gmail-job"
+) -> bool:
+    """Run one mailbox job (a sync or a rule run) unless another is running. False if one is.
+
+    One job at a time keeps Gmail's rate limits and the local metadata simple.
+    """
     if not _running.acquire(blocking=False):
         return False
 
     def work() -> None:
         try:
-            run_sync(kind)
+            job()
         finally:
             _running.release()
 
     if background:
-        threading.Thread(target=work, name="gmail-sync", daemon=True).start()
+        threading.Thread(target=work, name=name, daemon=True).start()
     else:
         work()
     return True
+
+
+def start_sync(kind: str = "auto", background: bool = True, run_rules: bool = False) -> bool:
+    """Start a sync unless a mailbox job is running. False if one already is."""
+    return run_exclusive(lambda: run_sync(kind, run_rules=run_rules), background, "gmail-sync")
 
 
 def is_running() -> bool:
@@ -190,7 +209,7 @@ def reset_interrupted() -> None:
 
 
 def scheduler_loop(stop: threading.Event, check_every: float = 600) -> None:
-    """Every 10 minutes: start an incremental sync if the last one is SYNC_INTERVAL_HOURS old."""
+    """Every 10 minutes: if the last sync is SYNC_INTERVAL_HOURS old, sync, then run the rules."""
     interval = timedelta(hours=get_settings().sync_interval_hours)
     while not stop.wait(check_every):
         try:
@@ -201,6 +220,6 @@ def scheduler_loop(stop: threading.Event, check_every: float = 600) -> None:
                     or datetime.now(UTC) - account.last_sync_at >= interval
                 )
             if due:
-                start_sync("auto")
+                start_sync("auto", run_rules=True)
         except Exception:  # noqa: BLE001 - try again next time
             log.exception("Sync scheduler check failed")

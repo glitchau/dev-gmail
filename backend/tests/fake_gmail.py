@@ -1,8 +1,14 @@
-"""A fake Gmail with the same methods as app.gmail.client.GmailClient, for tests."""
+"""A fake Gmail with the same methods as app.gmail.client.GmailClient, for tests.
+
+It understands the subset of Gmail's search that rules build (from:, subject:, category:,
+label:, older_than:, larger:, has:attachment, is:/in:, negation, parentheses with OR), so rule
+tests run real queries against it.
+"""
 
 from app.gmail.client import GmailApiError, HistoryExpired
 
-BASE_TIME_MS = 1_700_000_000_000  # 2023-11-14
+BASE_TIME_MS = 1_700_000_000_000  # 2023-11-14: "now" for older_than:
+DAY_MS = 86_400_000
 
 
 def message(
@@ -23,12 +29,33 @@ def message(
         "threadId": f"t{message_id}",
         "labelIds": list(labels),
         "sizeEstimate": size,
-        "internalDate": str(BASE_TIME_MS - days_ago * 86_400_000),
+        "internalDate": str(BASE_TIME_MS - days_ago * DAY_MS),
         "payload": {
             "mimeType": "multipart/mixed" if attachment else "multipart/alternative",
             "headers": headers,
         },
     }
+
+
+def _tokens(query: str) -> list[str]:
+    """Split on spaces outside parentheses and quotes."""
+    out, depth, quoted, current = [], 0, False, ""
+    for ch in query:
+        if ch == '"':
+            quoted = not quoted
+        elif not quoted and ch == "(":
+            depth += 1
+        elif not quoted and ch == ")":
+            depth -= 1
+        if ch == " " and depth == 0 and not quoted:
+            if current:
+                out.append(current)
+            current = ""
+        else:
+            current += ch
+    if current:
+        out.append(current)
+    return out
 
 
 class FakeGmail:
@@ -40,6 +67,69 @@ class FakeGmail:
         self.history_expired = False
         self.trashed: list[str] = []
         self.fail_trash: set[str] = set()
+        self.user_labels: dict[str, str] = {}  # id -> name
+        self.modified: list[tuple[list[str], list[str], list[str]]] = []
+
+    # --- search ------------------------------------------------------------------------
+
+    def _header(self, m: dict, name: str) -> str:
+        for h in m["payload"]["headers"]:
+            if h["name"].lower() == name:
+                return h["value"].lower()
+        return ""
+
+    def _term(self, m: dict, term: str) -> bool:
+        if term.startswith("-"):
+            return not self._term(m, term[1:])
+        if term.startswith("(") and term.endswith(")"):
+            inner = term[1:-1]
+            parts = [p for p in _tokens(inner) if p != "OR"]
+            if " OR " in inner:
+                return any(self._term(m, p) for p in parts)
+            return all(self._term(m, p) for p in parts)
+        key, _, value = term.partition(":")
+        labels = set(m["labelIds"])
+        if not value:
+            text = (self._header(m, "subject") + " " + self._header(m, "from")).lower()
+            return term.strip('"').lower() in text
+        if value.startswith("(") and value.endswith(")"):
+            words = [w for w in _tokens(value[1:-1]) if w != "OR"]
+            if key == "from":
+                return any(self._term(m, f"from:{w}") for w in words)
+            return all(self._term(m, f"{key}:{w}") for w in words)
+        value = value.strip('"').lower()
+        if key == "from":
+            return value in self._header(m, "from")
+        if key == "subject":
+            return value in self._header(m, "subject")
+        if key == "category":
+            name = "PERSONAL" if value == "primary" else value.upper()
+            return f"CATEGORY_{name}" in labels
+        if key == "label":
+            names = {
+                n.lower().replace(" ", "-") for i, n in self.user_labels.items() if i in labels
+            }
+            return value in names
+        if key == "older_than":
+            days = int(value.rstrip("d"))
+            return int(m["internalDate"]) < BASE_TIME_MS - days * DAY_MS
+        if key == "larger":
+            factor = 1024 * 1024 if value.endswith("m") else 1024
+            return m["sizeEstimate"] > int(value[:-1]) * factor
+        if key == "has" and value == "attachment":
+            return m["payload"]["mimeType"] == "multipart/mixed"
+        if key == "is":
+            if value == "read":
+                return "UNREAD" not in labels
+            return value.upper() in labels
+        if key == "in":
+            return value.upper() in labels
+        raise AssertionError(f"FakeGmail doesn't understand {term!r}")
+
+    def _matches(self, m: dict, query: str) -> bool:
+        return all(self._term(m, t) for t in _tokens(query))
+
+    # --- the GmailClient methods ---------------------------------------------------------
 
     def profile(self) -> dict:
         return {
@@ -49,10 +139,10 @@ class FakeGmail:
         }
 
     def list_ids(self, query: str | None = None):
-        for m in self.messages.values():
+        for m in list(self.messages.values()):
             if {"SPAM", "TRASH"} & set(m["labelIds"]):
                 continue
-            if query == "has:attachment" and m["payload"]["mimeType"] != "multipart/mixed":
+            if query and not self._matches(m, query):
                 continue
             yield m["id"]
 
@@ -70,3 +160,22 @@ class FakeGmail:
         self.trashed.append(message_id)
         m = self.messages[message_id]
         m["labelIds"] = [label for label in m["labelIds"] if label != "INBOX"] + ["TRASH"]
+
+    def labels(self) -> list[dict]:
+        return [{"id": i, "name": n, "type": "user"} for i, n in self.user_labels.items()]
+
+    def create_label(self, name: str) -> dict:
+        label_id = f"Label_{len(self.user_labels) + 1}"
+        self.user_labels[label_id] = name
+        return {"id": label_id, "name": name}
+
+    def batch_modify(self, ids: list[str], add: list[str], remove: list[str]) -> None:
+        self.modified.append((list(ids), list(add), list(remove)))
+        for message_id in ids:
+            m = self.messages[message_id]
+            labels = [label for label in m["labelIds"] if label not in remove]
+            m["labelIds"] = labels + [label for label in add if label not in labels]
+
+
+def query_ids(fake: FakeGmail, query: str) -> list[str]:
+    return list(fake.list_ids(query))

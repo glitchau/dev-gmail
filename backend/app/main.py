@@ -11,9 +11,11 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from app import __version__
-from app.api import analysis, auth, gmail, system
+from app.api import analysis, auth, gmail, rules, system
 from app.config import get_settings
 from app.gmail import sync
+from app.gmail.client import GmailApiError
+from app.gmail.oauth import OAuthError
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
@@ -61,10 +63,21 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json" if settings.app_env != "production" else None,
     )
     app.add_middleware(SecurityHeaders)
+
+    @app.exception_handler(OAuthError)
+    @app.exception_handler(GmailApiError)
+    async def google_failed(_: Request, exc: Exception) -> JSONResponse:
+        """Google refused or is unreachable: say so (502), not a bare 500."""
+        hint = " If it keeps happening, disconnect and connect Gmail again in Settings."
+        if isinstance(exc, OAuthError):
+            hint = " Google no longer accepts this app's access: connect Gmail again in Settings."
+        return JSONResponse({"detail": f"{exc}{hint}"}, status_code=502)
+
     app.include_router(system.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(gmail.router, prefix="/api")
     app.include_router(analysis.router, prefix="/api")
+    app.include_router(rules.router, prefix="/api")
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     def api_not_found(path: str) -> JSONResponse:

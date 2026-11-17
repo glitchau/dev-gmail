@@ -131,7 +131,7 @@ def test_oauth_round_trip(client, signed_in, mailbox, monkeypatch):
     monkeypatch.setattr(oauth, "exchange_code", exchange)
     monkeypatch.setattr("app.api.gmail.GmailClient", lambda token: mailbox)
     monkeypatch.setattr(sync, "make_client", lambda account: mailbox)
-    monkeypatch.setattr(sync, "start_sync", lambda kind="auto": sync.run_sync(kind) or True)
+    monkeypatch.setattr(sync, "start_sync", lambda kind="auto", **kw: sync.run_sync(kind) or True)
 
     # Google's redirect carries no session cookie (SameSite=Strict): the state is the proof.
     client.cookies.clear()
@@ -257,7 +257,9 @@ def test_only_one_sync_at_a_time(client, signed_in, mailbox, monkeypatch):
 def test_scheduler_starts_a_sync_when_due(mailbox, monkeypatch):
     connect(mailbox, monkeypatch)
     started = []
-    monkeypatch.setattr(sync, "start_sync", lambda kind="auto": started.append(kind) or True)
+    monkeypatch.setattr(
+        sync, "start_sync", lambda kind="auto", **kw: started.append((kind, kw)) or True
+    )
 
     class Once:
         """Lets the loop run one check, then stops it."""
@@ -275,7 +277,7 @@ def test_scheduler_starts_a_sync_when_due(mailbox, monkeypatch):
         db.scalar(select(GmailAccount)).last_sync_at = datetime.now(UTC) - timedelta(hours=25)
         db.commit()
     sync.scheduler_loop(Once())
-    assert started == ["auto"]
+    assert started == [("auto", {"run_rules": True})]
 
 
 # --- analysis ------------------------------------------------------------------------------

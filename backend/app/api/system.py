@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app import __version__
 from app.config import get_settings
 from app.db import get_db
-from app.models import AuthSession, GmailAccount, Message
+from app.models import AuthSession, GmailAccount, Message, Rule
 from app.security.sessions import require_admin
 
 router = APIRouter(tags=["system"])
@@ -73,7 +73,7 @@ def overview(
             func.coalesce(func.sum(case((Message.is_unread, 1), else_=0)), 0),
         ).select_from(Message)
     ).one()
-    # Rules arrive in phase 3 (docs/ROADMAP.md).
+    rules = db.scalars(select(Rule).where(Rule.enabled)).all()
     return OverviewOut(
         gmail_connected=account is not None,
         gmail_email=account.email if account else None,
@@ -82,6 +82,6 @@ def overview(
         mailbox_unread=int(unread),
         last_sync_at=account.last_sync_at if account else None,
         archive=_archive_usage(get_settings().archive_dir),
-        active_rules=0,
+        active_rules=sum(1 for r in rules if r.approved),
         version=__version__,
     )

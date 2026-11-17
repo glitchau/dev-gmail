@@ -1,0 +1,135 @@
+import { useQuery } from "@tanstack/react-query";
+import { LoaderCircle, Plus, Sparkles, Workflow } from "lucide-react";
+import { Link } from "react-router";
+
+import { Badge, Card } from "@/components/ui";
+import { api, type Rule, type RuleTemplate } from "@/lib/api";
+import {
+  ACTION_LABEL,
+  RUN_STATUS_LABEL,
+  ruleState,
+  STATE_LABEL,
+  type RuleState,
+} from "@/lib/rules";
+import { formatBytes, formatDateTime, formatNumber } from "@/lib/utils";
+
+const STATE_TONE: Record<RuleState, "neutral" | "accent" | "success" | "warning"> = {
+  draft: "neutral",
+  active: "success",
+  paused: "neutral",
+  waiting: "warning",
+};
+
+const linkButton =
+  "inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition [&_svg]:size-4";
+
+function RuleCard({ rule }: { rule: Rule }) {
+  const state = ruleState(rule);
+  return (
+    <Link to={`/rules/${rule.id}`} className="block">
+      <Card className="flex flex-col gap-3 p-5 transition hover:border-primary/50 hover:shadow-md">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-semibold">{rule.name}</h3>
+          <Badge tone={STATE_TONE[state]}>
+            {state === "waiting"
+              ? `${formatNumber(rule.pending_count ?? 0)} match: approve the run`
+              : STATE_LABEL[state]}
+          </Badge>
+          {rule.definition.actions.map((a) => (
+            <Badge key={a} tone="accent">
+              {a === "label" ? `Label "${rule.definition.label_name}"` : ACTION_LABEL[a]}
+            </Badge>
+          ))}
+        </div>
+        <code className="block truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+          {rule.query}
+        </code>
+        <p className="text-sm text-muted-foreground">
+          {rule.stats.runs === 0 ? (
+            "Not run yet."
+          ) : (
+            <>
+              {formatNumber(rule.stats.acted)} emails in {formatNumber(rule.stats.runs)} runs
+              {rule.definition.actions.includes("trash") && (
+                <>, {formatBytes(rule.stats.bytes)} freed</>
+              )}
+              . Last run {formatDateTime(rule.last_run_at)}
+              {rule.last_run_status && `: ${RUN_STATUS_LABEL[rule.last_run_status].toLowerCase()}`}.
+            </>
+          )}
+        </p>
+      </Card>
+    </Link>
+  );
+}
+
+export function RulesPage() {
+  const rules = useQuery({ queryKey: ["rules"], queryFn: () => api.get<Rule[]>("/rules") });
+  const templates = useQuery({
+    queryKey: ["rule-templates"],
+    queryFn: () => api.get<RuleTemplate[]>("/rules/templates"),
+    staleTime: Infinity,
+  });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Rules</h2>
+          <p className="text-sm text-muted-foreground">
+            Approved rules run every day after the sync. Each new or changed rule needs a preview
+            and your approval first; a run never touches starred mail or more than 500 emails
+            without asking.
+          </p>
+        </div>
+        <Link
+          to="/rules/new"
+          className={`${linkButton} bg-primary text-primary-foreground shadow-sm shadow-primary/20 hover:brightness-110`}
+        >
+          <Plus />
+          New rule
+        </Link>
+      </div>
+
+      {rules.isPending && <LoaderCircle className="size-6 animate-spin text-muted-foreground" />}
+      {rules.data && rules.data.length > 0 && (
+        <div className="grid gap-3">
+          {rules.data.map((rule) => (
+            <RuleCard key={rule.id} rule={rule} />
+          ))}
+        </div>
+      )}
+      {rules.data?.length === 0 && (
+        <Card className="flex flex-col items-center gap-3 border-dashed px-6 py-12 text-center">
+          <span className="grid size-12 place-items-center rounded-2xl bg-accent text-accent-foreground">
+            <Workflow className="size-6" />
+          </span>
+          <p className="font-medium">No rules yet</p>
+          <p className="max-w-md text-sm text-muted-foreground">
+            Start from scratch, from a sender in the Analysis, or from a template below.
+          </p>
+        </Card>
+      )}
+
+      {templates.data && (
+        <div className="flex flex-col gap-3">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <Sparkles className="size-4 text-primary" />
+            Templates
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {templates.data.map((t) => (
+              <Link
+                key={t.id}
+                to={`/rules/new?template=${t.id}`}
+                className={`${linkButton} border bg-card hover:bg-muted`}
+              >
+                {t.name}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
