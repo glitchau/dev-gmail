@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router";
 
-import { Card } from "@/components/ui";
+import { JobList } from "@/components/job-list";
+
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui";
 import { describe } from "@/lib/activity";
 import { api, type ActivityEvent } from "@/lib/api";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -20,6 +23,10 @@ export function ActivityPage() {
     queryKey: ["activity", kind],
     queryFn: () => api.get<ActivityEvent[]>(`/activity?kind=${kind}&limit=200`),
   });
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#jobs") document.getElementById("jobs")?.scrollIntoView?.({ block: "start" });
+  }, [hash]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -27,6 +34,18 @@ export function ActivityPage() {
         <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
         <p className="text-sm text-muted-foreground">Everything the app did, newest first.</p>
       </div>
+      <Card id="jobs" className="scroll-mt-20">
+        <CardHeader>
+          <CardTitle>Background jobs</CardTitle>
+          <CardDescription>
+            Binning, archiving, rule runs and syncs: what is running now, then the latest. A one-off
+            action can be stopped; what it already did stays done.
+          </CardDescription>
+        </CardHeader>
+        <div className="border-t">
+          <JobList />
+        </div>
+      </Card>
       <div className="inline-flex w-fit rounded-lg border p-1" role="radiogroup" aria-label="Show">
         {KINDS.map((k) => (
           <button

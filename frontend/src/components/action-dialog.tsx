@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, LoaderCircle } from "lucide-react";
+import { Link } from "react-router";
 import { useEffect, useState } from "react";
 
+import { ProgressBar, StopButton } from "@/components/job-list";
 import { Button, Input } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 import { api, ApiError, type ArchiveMode } from "@/lib/api";
@@ -37,13 +39,17 @@ function JobProgress({ job }: { job: ActionJob }) {
           <LoaderCircle className="size-4 animate-spin" />
           Working… {formatNumber(handled)} of {formatNumber(job.requested)}
         </p>
-        <div className="h-2 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full bg-primary transition-all"
-            style={{ width: `${(100 * handled) / Math.max(1, job.requested)}%` }}
-          />
+        <ProgressBar share={handled / Math.max(1, job.requested)} label="Progress" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            You can close this; it carries on. Follow it in the header or under{" "}
+            <Link to="/activity#jobs" className="text-primary underline-offset-4 hover:underline">
+              Activity
+            </Link>
+            .
+          </p>
+          <StopButton job={job} />
         </div>
-        <p className="text-xs text-muted-foreground">You can close this; it carries on.</p>
       </div>
     );
   }
@@ -56,7 +62,8 @@ function JobProgress({ job }: { job: ActionJob }) {
         )}
       />
       <span>
-        Done: {formatNumber(job.done)} emails ({formatBytes(job.bytes)}).
+        {job.status === "stopped" ? "Stopped" : "Done"}: {formatNumber(job.done)} emails (
+        {formatBytes(job.bytes)}).
         {job.skipped > 0 &&
           ` ${formatNumber(job.skipped)} left alone (starred, or no longer there).`}
         {job.failed > 0 && ` ${formatNumber(job.failed)} failed; try again later.`}
@@ -108,7 +115,10 @@ export function ActionDialog({
         label_name: kind === "label" || (kind === "archive" && mode === "label") ? label : "",
         expected_count: preview.data!.count,
       }),
-    onSuccess: (started) => setJobId(started.id),
+    onSuccess: (started) => {
+      setJobId(started.id);
+      void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    },
   });
 
   useEffect(() => {

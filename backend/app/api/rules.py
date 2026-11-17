@@ -443,6 +443,7 @@ def activity(
             AuditEvent.action.startswith("rule.")
             | AuditEvent.action.startswith("gmail.")
             | AuditEvent.action.startswith("archive.")
+            | AuditEvent.action.startswith("mail.")
         )
     events = db.scalars(query).all()
     out = []

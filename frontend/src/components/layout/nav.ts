@@ -5,6 +5,7 @@ import {
   Inbox,
   LayoutDashboard,
   Settings,
+  Trophy,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
@@ -17,6 +18,7 @@ export const NAV: NavItem[] = [
   { to: "/mail", label: "Mail", icon: Inbox },
   { to: "/rules", label: "Rules", icon: Workflow },
   { to: "/archive", label: "Archive", icon: Archive },
+  { to: "/stats", label: "Stats", icon: Trophy },
   { to: "/activity", label: "Activity", icon: Activity },
   { to: "/settings", label: "Settings", icon: Settings },
 ];

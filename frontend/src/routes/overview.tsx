@@ -7,6 +7,7 @@ import {
   HardDrive,
   Mail,
   MailOpen,
+  Trophy,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { Link } from "react-router";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui";
 import { api, type Overview } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useStats } from "@/lib/jobs";
 import { cn, formatBytes, formatDateTime, formatNumber } from "@/lib/utils";
 
 function Stat({
@@ -89,6 +91,7 @@ export function OverviewPage() {
     queryKey: ["overview"],
     queryFn: () => api.get<Overview>("/overview"),
   });
+  const stats = useStats();
   const data = overview.data;
   const connected = data?.gmail_connected ?? false;
   const synced = connected && data?.last_sync_at !== null;
@@ -128,6 +131,27 @@ export function OverviewPage() {
           hint="Approved, running daily"
         />
       </div>
+
+      {stats.data && stats.data.since !== null && (
+        <Link
+          to="/stats"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-card p-4 text-sm shadow-sm transition hover:bg-muted"
+        >
+          <span className="grid size-8 place-items-center rounded-lg bg-accent text-accent-foreground">
+            <Trophy className="size-4" />
+          </span>
+          <span>
+            <span className="font-semibold tabular-nums">
+              {formatBytes(stats.data.freed.bytes)}
+            </span>{" "}
+            freed so far: {formatNumber(stats.data.freed.emails)} emails moved to the Bin,{" "}
+            {formatNumber(stats.data.archive.emails)} archived.
+          </span>
+          <span className="ml-auto flex items-center gap-1 text-primary">
+            See the stats <ArrowRight className="size-4" />
+          </span>
+        </Link>
+      )}
 
       <Card>
         <CardHeader>

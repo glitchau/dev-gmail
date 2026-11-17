@@ -57,11 +57,13 @@ export function StackedBars({
   series,
   format,
   onPick,
+  label = "Mail over time",
 }: {
   columns: Column[];
   series: Series[];
   format: (n: number) => string;
   onPick?: (period: string) => void;
+  label?: string;
 }) {
   const [tip, setTip] = useState<Tip>(null);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -83,14 +85,14 @@ export function StackedBars({
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full"
         role="img"
-        aria-label="Mail over time"
+        aria-label={label}
       >
         {ticks.map((t) => (
           <g key={t}>
             <line x1={left} x2={width} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth={1} />
             <text
               x={left - 6}
-              y={y(t) + 4}
+              y={Math.max(10, y(t) + 4)}
               textAnchor="end"
               className="fill-muted-foreground text-[10px]"
             >
