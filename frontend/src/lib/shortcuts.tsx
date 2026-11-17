@@ -7,6 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 export const GO: { key: string; to: string; label: string }[] = [
   { key: "h", to: "/", label: "Overview" },
   { key: "a", to: "/analysis", label: "Analysis" },
+  { key: "m", to: "/mail", label: "Mail" },
   { key: "r", to: "/rules", label: "Rules" },
   { key: "e", to: "/archive", label: "Archive" },
   { key: "c", to: "/activity", label: "Activity" },
@@ -15,7 +16,7 @@ export const GO: { key: string; to: string; label: string }[] = [
 
 const OTHER: { keys: string; label: string }[] = [
   { keys: "/", label: "Search on this page" },
-  { keys: "j / k", label: "Next / previous row (archive)" },
+  { keys: "j / k", label: "Next / previous row (mail, archive)" },
   { keys: "Enter", label: "Open the row" },
   { keys: "?", label: "These shortcuts" },
   { keys: "Esc", label: "Leave a search box or close a dialog" },

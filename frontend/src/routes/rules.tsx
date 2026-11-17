@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle, Plus, Sparkles, Workflow } from "lucide-react";
-import { Link } from "react-router";
+import { Lightbulb, LoaderCircle, Plus, Sparkles, Workflow } from "lucide-react";
+import { Link, useNavigate } from "react-router";
 
 import { Badge, Card } from "@/components/ui";
 import { api, type Rule, type RuleTemplate } from "@/lib/api";
+import { draftFrom, mailLink, type Idea } from "@/lib/mail";
 import {
   ACTION_LABEL,
   ARCHIVE_MODE_LABEL,
@@ -20,6 +21,50 @@ const STATE_TONE: Record<RuleState, "neutral" | "accent" | "success" | "warning"
   paused: "neutral",
   waiting: "warning",
 };
+
+/** Rules that would help most (D-030), from what the mailbox shows. */
+function Suggestions() {
+  const navigate = useNavigate();
+  const ideas = useQuery({
+    queryKey: ["rule-suggestions"],
+    queryFn: () => api.get<Idea[]>("/rules/suggestions"),
+  });
+  if (!ideas.data?.length) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <Lightbulb className="size-4 text-primary" />
+        Suggestions
+      </h3>
+      <div className="grid gap-3 md:grid-cols-2">
+        {ideas.data.map((idea) => (
+          <Card key={idea.title} className="flex flex-col gap-2 p-4">
+            <p className="font-medium">{idea.title}</p>
+            <p className="text-sm text-muted-foreground">
+              {idea.reason ? `${idea.reason}. ` : ""}
+              {formatNumber(idea.count)} emails, {formatBytes(idea.bytes)}.
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                className={`${linkButton} border bg-card hover:bg-muted`}
+                onClick={() => navigate("/rules/new", { state: { draft: draftFrom(idea) } })}
+              >
+                <Workflow className="size-4" /> Make this rule
+              </button>
+              <Link
+                to={mailLink(idea.mail_filter)}
+                className="text-xs text-primary underline-offset-4 hover:underline"
+              >
+                See the emails
+              </Link>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const linkButton =
   "inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition [&_svg]:size-4";
@@ -118,6 +163,8 @@ export function RulesPage() {
           </p>
         </Card>
       )}
+
+      <Suggestions />
 
       {templates.data && (
         <div className="flex flex-col gap-3">

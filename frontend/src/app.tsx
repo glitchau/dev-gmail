@@ -8,6 +8,8 @@ import { OverviewPage } from "@/routes/overview";
 import { AnalysisPage } from "@/routes/analysis";
 import { ActivityPage } from "@/routes/activity";
 import { ArchivePage } from "@/routes/archive";
+import { MailPage } from "@/routes/mail";
+import { MailMessagePage } from "@/routes/mail-message";
 import { ArchiveMessagePage } from "@/routes/archive-message";
 import { ArchiveNewPage } from "@/routes/archive-new";
 import { RuleEditorPage } from "@/routes/rule-editor";
@@ -36,6 +38,8 @@ export function App() {
       <Route element={<AppShell />}>
         <Route index element={<OverviewPage />} />
         <Route path="analysis" element={<AnalysisPage />} />
+        <Route path="mail" element={<MailPage />} />
+        <Route path="mail/:id" element={<MailMessagePage />} />
         <Route path="rules" element={<RulesPage />} />
         <Route path="rules/new" element={<RuleEditorPage />} />
         <Route path="rules/:id" element={<RuleEditorPage />} />

@@ -294,3 +294,72 @@ entry: Date, Context, Options considered, Decision, Consequences.
   `g` then h / a / r / e / c / s for Overview, Analysis, Rules, Archive (e, as in Gmail),
   Activity, Settings; `/` to the page's search; `j`/`k` and Enter in the archive list; `?`
   lists them. They are ignored while typing in a field.
+
+## D-026: The Mail page: synced emails or conversations, filtered, ticked
+- Date: 2026-11-17
+- Context: phase 6. The owner wanted to see their emails in the site and act on them, with
+  conversations as well as single emails.
+- Decision: `/mail` lists the synced metadata (no Gmail call): search sender and subject,
+  subject words, sender, domain, Gmail category, AI category, label, unread, starred,
+  attachments, dates; newest, oldest or largest first; 50 a page. One row per email by default,
+  or per conversation (its newest email, how many match, their size). The filters live in the
+  address, so analysis, charts and ideas link straight to "these emails". Tick up to 500, or
+  "select all N matching" (the filter itself is the selection).
+
+## D-027: Reading an email that is still in Gmail
+- Date: 2026-11-17
+- Context: the owner chose reading in the site, remote images blocked with a button to show
+  them, and opening marks the email read, as Gmail does.
+- Decision: opening an email downloads its original through the archive's streaming path
+  (D-017) to `DATA_DIR/tmp/reader/` and shows it exactly like an archived one: the HTML in the
+  sandboxed frame under the strict CSP (D-018), the text, attachments decoded on download. The
+  copy is short-lived: at most 8 emails, each for at most 10 minutes, deleted at start. "Show
+  images" serves the same HTML with `img-src data: https:` for that one email; scripts stay
+  off. Opening an unread email removes UNREAD in Gmail; Mark unread puts it back. The rest of
+  the conversation is a step away (earlier / later).
+- Consequences: this is the one place the server holds an email body outside the archive, and
+  only briefly; D-010 ("metadata, not bodies") holds for the sync.
+
+## D-028: One-off actions on picked emails, senders and domains
+- Date: 2026-11-17
+- Context: the owner wanted to bin, archive, label or tidy everything from a sender (or a
+  domain) without a rule, and to act on emails ticked in the Mail page.
+- Decision: one action dialog everywhere (Mail page, reader, every sender and domain row):
+  Move to Bin, Archive (then Bin / keep / label), Add a label, Mark read and/or take out of
+  the Inbox. A preview shows the count and space; the confirmation must carry that count or
+  nothing happens (as D-012). Picked emails include starred ones (the owner chose them);
+  senders, domains and "all matching" leave starred alone. It runs as a background mailbox job
+  (`action_jobs`, one at a time with syncs, rules and archiving) in chunks of 200, re-reading
+  each email's labels first, with progress; logged as `mail.action`. Supersedes the
+  synchronous "Bin all from a sender" of D-012 in the UI (its endpoint stays).
+
+## D-029: "More like this"
+- Date: 2026-11-17
+- Decision: on any email, groups of similar mail, each with its count and space, a link to see
+  them and a Make a rule that opens the editor pre-filled: the same sender; anyone at the
+  domain; the domain with the subject's first meaningful words (numbers, dates and bracketed
+  parts dropped); its AI category; the AI category from that domain. Groups of one are left out.
+
+## D-030: Rule ideas from categories, and suggestions
+- Date: 2026-11-17
+- Decision: an AI category opens to show who sends it, its common subject words and suggested
+  rules: everything in it older than 30 days, its top senders older than 30 days, and those
+  with attachments to archive. Disposable categories (job adverts, newsletters,
+  notifications, promotions) suggest Bin; the rest suggest Archive. The Rules page suggests up
+  to six rules by space: senders with 20+ emails over 30 days old that are 90%+ unread,
+  disposable AI categories with 50+ such emails, and domains with over 50 MB of attachments
+  (archive emails over 5 MB). What an existing rule already names is left out. Every
+  suggestion only opens the editor: the preview and approval of D-014 still apply.
+
+## D-031: Charts of the mailbox
+- Date: 2026-11-17
+- Context: the owner chose mail over time, a space treemap and a calendar heat map.
+- Decision: plain SVG in the app (no chart library, no CDN). Mail over time: stacked bars per
+  month (2 years) or week (6 months), by Gmail or AI category, emails or space. The treemap:
+  space by domain, sender, AI or Gmail category, top 40 and the rest as one box. The calendar:
+  a year of days, five steps by quantile. Days and weeks follow the browser's time zone.
+  Colours: a fixed categorical order (Gmail's categories, or the AI list's order; colour
+  follows the category, never its rank), validated for colour-blind separation on the app's
+  own light and dark card surfaces; magnitude in one blue ramp, also validated in both modes.
+  Each chart has hover and keyboard tooltips, a legend, a table view, and clicking a bar, box
+  or day opens the Mail page on those emails.

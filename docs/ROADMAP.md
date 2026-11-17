@@ -90,3 +90,22 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
       `backend/tests/test_unsubscribe_views.py`)
 - [x] Saved views of Gmail searches and archive filters (D-025; `test_saved_views`)
 - [x] Keyboard shortcuts: `g` + letter, `/`, `j`/`k`, `?` (D-025; frontend `phase5.test.tsx`)
+
+## Phase 6: Mail, one-off actions, charts and rule ideas (done, 2026-11-17)
+
+- [x] Mail page: synced emails or conversations, filters in the address, sort, pages (D-026;
+      `backend/tests/test_mail.py` `test_mail_list_filters_and_sorts`,
+      `test_conversations_group_a_thread`, frontend `phase6.test.tsx`)
+- [x] Reader: fetched from Gmail when opened, kept briefly, sandboxed HTML, Show images, text,
+      attachments, marks read, Mark unread (D-027; `test_reading_downloads_once_marks_read_and_serves_parts`,
+      `test_the_reader_keeps_only_a_few_files`, `test_reading_a_gone_email`)
+- [x] One-off actions on picked emails, conversations, a sender, a domain or all matching:
+      Bin, Archive, label, mark read, out of Inbox, after a preview count (D-028;
+      `test_bin_all_from_a_sender_keeps_starred_and_needs_the_previewed_count`,
+      `test_picked_emails_include_starred`, `test_label_and_mark_read_a_domain`,
+      `test_archive_a_conversation`, `test_actions_validate`, frontend `analysis.test.tsx`)
+- [x] More like this (D-029; `test_more_like_this`)
+- [x] Category drill-in with rule ideas; suggestions on the Rules page (D-030;
+      `test_category_detail_suggests_rules`, `test_rule_suggestions_skip_what_a_rule_covers`)
+- [x] Charts: mail over time, space treemap, calendar heat map (D-031; `test_charts`, frontend
+      `phase6.test.tsx`; looked at in a browser with made-up mail)
