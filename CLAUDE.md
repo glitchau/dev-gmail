@@ -7,8 +7,9 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Alembic, PostgreSQL; uv.
   Frontend: React 19 + TypeScript + Vite + Tailwind 4, TanStack Query, React Router, lucide icons.
   One Docker image serves both (D-003).
-- Status: phases 1 to 5 done (foundation; Gmail connect, sync, analysis; rules and
-  activity; the archive; AI categories and polish). Next work is whatever the owner asks for.
+- Status: phases 1 to 6 done (foundation; Gmail connect, sync, analysis; rules and
+  activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
+  and rule ideas). Next work is whatever the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
 
@@ -64,8 +65,14 @@ All checks pass before a commit. Tests without a local database: start a throwaw
   `DATA_DIR/archive/` (downloads in progress are in `DATA_DIR/tmp/`). Attachments stay inside
   the `.eml`; `app/archive/mime.py` finds and decodes them by byte offset. Nothing reads a whole
   email into memory (256 MB container).
-- **Archived HTML is shown only through `/api/archive/messages/{id}/html`** with its strict CSP
-  and in the sandboxed `<iframe>` (D-018). Attachments are always downloads, never shown.
+- **Email HTML is shown only through `/api/archive/messages/{id}/html` or
+  `/api/mail/{id}/html`** with the strict CSP of `app/archive/render.py` and in the sandboxed
+  `<iframe>` (D-018, D-027). Attachments are always downloads, never shown.
+- **Acting on mail outside rules goes through `app/mail/actions.py`** (one background job, a
+  preview count the confirmation must match, starred left alone unless picked; D-028). Never
+  a synchronous loop over many emails in a request: nginx cuts requests at 60 s.
+- **Charts** use only the `--chart-*` / `--seq-*` tokens in `index.css` (validated colours,
+  D-031) and `src/components/charts.tsx`; text on a coloured fill is white or near-black.
 - Secrets kept in the database (TOTP secret, Gmail token) go through `app/security/crypto.py`.
 - Settings are environment variables: add each new one to `app/config.py`, `.env.example` (with
   a comment) and, if production needs it, docs/DEPLOY.md, and tell the owner it must be added to

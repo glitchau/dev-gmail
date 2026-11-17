@@ -26,6 +26,21 @@
   --danger: oklch(0.58 0.21 25);
   --sidebar: oklch(0.97 0.006 264);
   --glow: oklch(0.7 0.18 280 / 0.18);
+  /* Charts (D-031): categorical slots in fixed order, validated on the white card; a neutral
+     for "everything else"; an ordinal blue ramp for magnitude (heat map, treemap). */
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #e87ba4;
+  --chart-6: #008300;
+  --chart-7: #6250d6;
+  --chart-rest: oklch(0.72 0.01 264);
+  --seq-1: #86b6ef;
+  --seq-2: #5598e7;
+  --seq-3: #2a78d6;
+  --seq-4: #1c5cab;
+  --seq-5: #0d366b;
 }
 
 .dark {
@@ -47,6 +62,20 @@
   --danger: oklch(0.68 0.19 25);
   --sidebar: oklch(0.13 0.02 268);
   --glow: oklch(0.6 0.2 280 / 0.22);
+  /* The same hues stepped for the dark card, validated against it (not a flip). */
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-6: #0ca30c;
+  --chart-7: #9085e9;
+  --chart-rest: oklch(0.45 0.015 264);
+  --seq-1: #184f95;
+  --seq-2: #256abf;
+  --seq-3: #3987e5;
+  --seq-4: #6da7ec;
+  --seq-5: #b7d3f6;
 }
 
 @theme inline {

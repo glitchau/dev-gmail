@@ -10,7 +10,9 @@ their attachments, on your own server instead of in Gmail.
   approval and a daily run; an archive on the server (pick emails or use a rule; browse, read
   safely, download, put back into Gmail); optional AI categories from a model on your own PC
   ([docs/AI_CATEGORIES.md](docs/AI_CATEGORIES.md)); one-click unsubscribe, saved views and
-  keyboard shortcuts (press `?`); an activity log. [docs/ROADMAP.md](docs/ROADMAP.md).
+  keyboard shortcuts (press `?`); a Mail page to read and act on emails (one-off Bin, archive,
+  label for picked emails, senders or domains); charts and rule ideas; an activity log.
+  [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Stack:** FastAPI + PostgreSQL + React (Vite, Tailwind), one Docker image.
 - Deployed at https://gmail.mattclout.dev; runs anywhere Docker does.
 

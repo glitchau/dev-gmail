@@ -11,7 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { Bar } from "@/components/bars";
 import {
@@ -38,6 +38,7 @@ import {
   type RunDetail,
   type RunStart,
 } from "@/lib/api";
+import type { RuleDraft } from "@/lib/mail";
 import { ACTION_LABEL, ARCHIVE_MODE_LABEL, emptyDefinition, RUN_STATUS_LABEL } from "@/lib/rules";
 import { cn, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/utils";
 
@@ -582,6 +583,8 @@ export function RuleEditorPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const isNew = id === undefined;
+  // From an idea (More like this, a category, Suggestions): conditions and actions to start with.
+  const draft = (useLocation().state as { draft?: RuleDraft } | null)?.draft;
 
   const rule = useQuery({
     queryKey: ["rule", Number(id)],
@@ -604,11 +607,16 @@ export function RuleEditorPage() {
     const initial = structuredClone(template?.definition ?? emptyDefinition());
     if (sender) initial.conditions.senders = [sender];
     if (ai) initial.conditions.ai_category = ai;
+    if (draft) {
+      initial.conditions = { ...initial.conditions, ...draft.conditions };
+      initial.actions = draft.actions as RuleDefinition["actions"];
+    }
     body = (
       <RuleForm
-        key={params.toString()}
+        key={params.toString() + (draft?.name ?? "")}
         initial={initial}
         initialName={
+          draft?.name ??
           template?.name ??
           (sender ? `Mail from ${sender}` : ai ? `AI category: ${params.get("ai_name") ?? ai}` : "")
         }

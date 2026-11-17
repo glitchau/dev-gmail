@@ -412,3 +412,37 @@ class SavedView(Base):
         JSON().with_variant(JSONB(), "postgresql"), default=dict
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ActionJob(Base):
+    """A one-off action on picked emails, or on all of a sender's or domain's (D-028)."""
+
+    __tablename__ = "action_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    # trash | archive | label | mark_read | remove_inbox (the last two may go together)
+    actions: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    archive_mode: Mapped[str] = mapped_column(String(16), default="bin")
+    label_name: Mapped[str] = mapped_column(String(100), default="")
+    # What was chosen, for the record: "picked 12", "sender a@b.c", "domain b.c", "filter ...".
+    scope: Mapped[str] = mapped_column(Text, default="")
+    # Picked by hand: starred included. A sender, domain or filter: starred left alone.
+    include_starred: Mapped[bool] = mapped_column(Boolean, default=False)
+    gmail_ids: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    # running | done | partial | error
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    requested: Mapped[int] = mapped_column(Integer, default=0)
+    done: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

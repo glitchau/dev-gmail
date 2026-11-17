@@ -10,9 +10,17 @@ import base64
 import html
 import re
 from pathlib import Path
+from typing import Any, Protocol
 
 from app.archive import mime
-from app.models import ArchivedMessage
+
+
+class Email(Protocol):
+    """An archived email, or one read from Gmail just now (app.mail.reader)."""
+
+    body_parts: list[dict[str, Any]]
+    attachments: Any
+
 
 HTML_LIMIT = 5 * 1024 * 1024
 TEXT_LIMIT = 1024 * 1024
@@ -24,6 +32,8 @@ CSP = (
     "form-action 'none'; base-uri 'none'; frame-ancestors 'self'; "
     "sandbox allow-popups allow-popups-to-escape-sandbox"
 )
+# "Show images" for one email (D-027): remote images over https only; still no scripts.
+CSP_IMAGES = CSP.replace("img-src data:;", "img-src data: https:;")
 HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Frame-Options": "SAMEORIGIN",
@@ -31,6 +41,7 @@ HEADERS = {
     "X-DNS-Prefetch-Control": "off",
     "Cache-Control": "no-store",
 }
+HEADERS_IMAGES = {**HEADERS, "Content-Security-Policy": CSP_IMAGES}
 
 _CID = re.compile(r"""(["'(\s=])cid:([^"')\s>]+)""", re.IGNORECASE)
 # Things that can still reach out or move the page even without scripts.
@@ -41,14 +52,14 @@ _HEAD = re.compile(r"<head\b[^>]*>", re.IGNORECASE)
 _PLACEHOLDER = "data:image/gif;base64,R0lGODlhAQABAAAAACw="
 
 
-def body(path: Path, archived: ArchivedMessage, kind: str, limit: int) -> tuple[str, bool] | None:
+def body(path: Path, archived: Email, kind: str, limit: int) -> tuple[str, bool] | None:
     part = next((p for p in archived.body_parts if p["type"] == kind), None)
     if part is None:
         return None
     return mime.read_text(path, part, limit)
 
 
-def html_document(path: Path, archived: ArchivedMessage) -> str:
+def html_document(path: Path, archived: Email) -> str:
     """The email's HTML, ready for the sandboxed frame; its text in <pre> if it has no HTML."""
     found = body(path, archived, "html", HTML_LIMIT)
     if found is None:
@@ -79,7 +90,7 @@ def html_document(path: Path, archived: ArchivedMessage) -> str:
     return markup
 
 
-def _inline_images(path: Path, archived: ArchivedMessage, markup: str) -> str:
+def _inline_images(path: Path, archived: Email, markup: str) -> str:
     by_cid = {a.content_id.lower(): a for a in archived.attachments if a.content_id}
     cache: dict[str, str] = {}
     total = 0

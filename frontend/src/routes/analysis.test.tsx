@@ -65,7 +65,7 @@ describe("AnalysisPage", () => {
     expect(await screen.findByText("Connect Gmail to see this")).toBeInTheDocument();
   });
 
-  it("bins a sender only after the preview is confirmed, with the previewed count", async () => {
+  it("bins all of a sender's mail only after the preview is confirmed, with its count", async () => {
     const posted: { url: string; body: unknown }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = String(input);
@@ -83,22 +83,44 @@ describe("AnalysisPage", () => {
           by_year: [],
         });
       if (url.includes("/analysis/senders")) return json([seek]);
-      if (url.endsWith("/bin-sender/preview"))
+      if (url.endsWith("/mail/actions/preview"))
         return json({ count: 3, bytes: 30_000, starred_kept: 1 });
-      if (url.endsWith("/bin-sender")) return json({ binned: 3, bytes: 30_000, failed: 0 });
+      if (url.endsWith("/mail/actions")) return json({ id: 5, status: "running" }, 202);
+      if (url.endsWith("/mail/jobs/5"))
+        return json({
+          id: 5,
+          status: "done",
+          actions: ["trash"],
+          archive_mode: "bin",
+          label_name: "",
+          scope: "sender jobs@seek.com.au",
+          requested: 3,
+          done: 3,
+          skipped: 0,
+          failed: 0,
+          bytes: 30_000,
+          error: null,
+          started_at: "2026-11-17T01:00:00Z",
+          finished_at: "2026-11-17T01:00:05Z",
+        });
       return json({});
     });
     renderPage();
 
-    await userEvent.click(await screen.findByRole("button", { name: /move all from jobs@seek/i }));
-    const dialog = await screen.findByRole("dialog", { name: "Move to the Bin?" });
-    expect(await within(dialog).findByText(/starred emails are kept/)).toBeInTheDocument();
-    expect(posted.some((p) => p.url.endsWith("/bin-sender"))).toBe(false);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /act on all mail from jobs@seek/i }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "All mail from jobs@seek.com.au" });
+    expect(await within(dialog).findByText(/starred are left alone/)).toBeInTheDocument();
+    expect(posted.some((p) => p.url.endsWith("/mail/actions"))).toBe(false);
 
-    await userEvent.click(within(dialog).getByRole("button", { name: /move 3 to bin/i }));
-    expect(await within(dialog).findByText(/Moved 3 emails/)).toBeInTheDocument();
-    expect(posted.find((p) => p.url.endsWith("/bin-sender"))?.body).toEqual({
-      from_email: "jobs@seek.com.au",
+    await userEvent.click(within(dialog).getByRole("button", { name: /move to bin: 3/i }));
+    expect(await within(dialog).findByText(/Done: 3 emails/)).toBeInTheDocument();
+    expect(posted.find((p) => p.url.endsWith("/mail/actions"))?.body).toEqual({
+      selection: { sender: "jobs@seek.com.au" },
+      actions: ["trash"],
+      archive_mode: "bin",
+      label_name: "",
       expected_count: 3,
     });
   });

@@ -9,9 +9,10 @@ import {
   Trash2,
   Workflow,
 } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useState } from "react";
 
+import { ActionDialog } from "@/components/action-dialog";
 import { Bar, BarList } from "@/components/bars";
 import { NeedsGmail } from "@/components/needs-gmail";
 import {
@@ -24,18 +25,27 @@ import {
   CardTitle,
   Input,
 } from "@/components/ui";
-import { Dialog } from "@/components/ui/dialog";
 import {
   api,
   ApiError,
-  type BinPreview,
   type CategoryBucket,
   type UnsubscribeResult,
-  type BinResult,
   type LargeRow,
   type SenderRow,
   type Summary,
 } from "@/lib/api";
+import { draftFrom, mailLink, type Idea } from "@/lib/mail";
+import { ChartsTab } from "./analysis-charts";
+
+type CategoryDetail = {
+  key: string;
+  name: string;
+  count: number;
+  bytes: number;
+  senders: { key: string; name: string; count: number; bytes: number; unread_share: number }[];
+  words: { word: string; count: number }[];
+  ideas: Idea[];
+};
 import {
   cn,
   formatBytes,
@@ -45,11 +55,12 @@ import {
   gmailSearchUrl,
 } from "@/lib/utils";
 
-type Tab = "senders" | "domains" | "space" | "largest" | "unsubscribe" | "categories";
+type Tab = "senders" | "domains" | "space" | "charts" | "largest" | "unsubscribe" | "categories";
 const TABS: { id: Tab; label: string }[] = [
   { id: "senders", label: "Senders" },
   { id: "domains", label: "Domains" },
   { id: "space", label: "Space" },
+  { id: "charts", label: "Charts" },
   { id: "largest", label: "Largest" },
   { id: "unsubscribe", label: "Unsubscribe" },
   { id: "categories", label: "AI categories" },
@@ -86,89 +97,6 @@ function Headline() {
         </Card>
       ))}
     </div>
-  );
-}
-
-function BinSenderDialog({ sender, onClose }: { sender: SenderRow | null; onClose: () => void }) {
-  const queryClient = useQueryClient();
-  const preview = useQuery({
-    queryKey: ["bin-preview", sender?.key],
-    queryFn: () => api.post<BinPreview>("/actions/bin-sender/preview", { from_email: sender!.key }),
-    enabled: sender !== null,
-    gcTime: 0,
-  });
-  const bin = useMutation({
-    mutationFn: () =>
-      api.post<BinResult>("/actions/bin-sender", {
-        from_email: sender!.key,
-        expected_count: preview.data!.count,
-      }),
-    onSuccess: () => void queryClient.invalidateQueries(),
-  });
-
-  const close = () => {
-    bin.reset();
-    onClose();
-  };
-
-  return (
-    <Dialog open={sender !== null} onClose={close} title="Move to the Bin?">
-      {bin.data ? (
-        <>
-          <p className="text-sm">
-            Moved {formatNumber(bin.data.binned)} emails ({formatBytes(bin.data.bytes)}) to the Bin.
-            Gmail deletes them for good after 30 days; until then you can restore them in Gmail.
-            {bin.data.failed > 0 && ` ${bin.data.failed} could not be moved; try again later.`}
-          </p>
-          <div className="flex justify-end">
-            <Button onClick={close}>Done</Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-sm text-muted-foreground">
-            Every email from <span className="font-medium text-foreground">{sender?.key}</span>
-          </p>
-          {preview.data ? (
-            <ul className="space-y-1 text-sm">
-              <li>
-                <span className="font-semibold tabular-nums">
-                  {formatNumber(preview.data.count)}
-                </span>{" "}
-                emails, {formatBytes(preview.data.bytes)}, go to Gmail&apos;s Bin (kept 30 days).
-              </li>
-              {preview.data.starred_kept > 0 && (
-                <li className="text-muted-foreground">
-                  {formatNumber(preview.data.starred_kept)} starred emails are kept.
-                </li>
-              )}
-            </ul>
-          ) : preview.isError ? (
-            <p className="text-sm text-danger">{(preview.error as Error).message}</p>
-          ) : (
-            <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-          )}
-          {bin.isError && (
-            <p role="alert" className="text-sm text-danger">
-              {bin.error instanceof ApiError ? bin.error.message : "It didn't work. Try again."}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={close}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              disabled={!preview.data || preview.data.count === 0 || bin.isPending}
-              onClick={() => bin.mutate()}
-            >
-              {bin.isPending ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
-              Move {preview.data ? formatNumber(preview.data.count) : ""} to Bin
-            </Button>
-          </div>
-        </>
-      )}
-    </Dialog>
   );
 }
 
@@ -251,7 +179,94 @@ function UnsubscribeButton({ row }: { row: SenderRow }) {
   );
 }
 
+function CategoryPanel({ categoryKey }: { categoryKey: string }) {
+  const navigate = useNavigate();
+  const detail = useQuery({
+    queryKey: ["analysis", "category", categoryKey],
+    queryFn: () => api.get<CategoryDetail>(`/analysis/categories/${categoryKey}`),
+  });
+  const d = detail.data;
+  if (!d) return <LoaderCircle className="size-5 animate-spin text-muted-foreground" />;
+  return (
+    <div className="mt-2 grid gap-4 rounded-lg border p-4 md:grid-cols-2">
+      <div>
+        <p className="mb-2 text-xs font-medium text-muted-foreground">Who sends it</p>
+        <ul className="flex flex-col gap-1 text-sm">
+          {d.senders.map((s) => (
+            <li key={s.key} className="flex items-center justify-between gap-2">
+              <Link
+                to={mailLink({ ai: d.key, sender: s.key })}
+                className="truncate hover:underline"
+              >
+                {s.name || s.key}
+              </Link>
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                {formatNumber(s.count)} · {formatPercent(s.unread_share)} unread
+              </span>
+            </li>
+          ))}
+        </ul>
+        {d.words.length > 0 && (
+          <>
+            <p className="mt-3 mb-2 text-xs font-medium text-muted-foreground">
+              Common subject words
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {d.words.map((w) => (
+                <Link key={w.word} to={mailLink({ ai: d.key, subject: w.word })}>
+                  <Badge>
+                    {w.word}{" "}
+                    <span className="tabular-nums opacity-70">{formatNumber(w.count)}</span>
+                  </Badge>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      <div>
+        <p className="mb-2 text-xs font-medium text-muted-foreground">Rules it suggests</p>
+        <ul className="flex flex-col gap-2 text-sm">
+          {d.ideas.map((idea) => (
+            <li key={idea.title} className="rounded-lg border p-2.5">
+              <p>{idea.title}</p>
+              <p className="text-xs text-muted-foreground">
+                {formatNumber(idea.count)} emails, {formatBytes(idea.bytes)} ·{" "}
+                {idea.actions.includes("archive") ? "archive" : "move to Bin"}
+              </p>
+              <div className="mt-1.5 flex gap-3">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => navigate("/rules/new", { state: { draft: draftFrom(idea) } })}
+                >
+                  <Workflow /> Make this rule
+                </Button>
+                <Link
+                  to={mailLink(idea.mail_filter)}
+                  className="self-center text-xs text-primary underline-offset-4 hover:underline"
+                >
+                  See them
+                </Link>
+              </div>
+            </li>
+          ))}
+          <li>
+            <Link
+              to={mailLink({ ai: d.key })}
+              className="text-xs text-primary underline-offset-4 hover:underline"
+            >
+              See all {formatNumber(d.count)} in Mail
+            </Link>
+          </li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function CategoriesTab() {
+  const [open, setOpen] = useState<string | null>(null);
   const buckets = useQuery({
     queryKey: ["analysis", "categories"],
     queryFn: () => api.get<CategoryBucket[]>("/analysis/categories"),
@@ -280,7 +295,17 @@ function CategoriesTab() {
           <ul className="flex flex-col gap-3">
             {sorted.map((b) => (
               <li key={b.key} className="flex flex-wrap items-center gap-3 text-sm">
-                <span className="w-40 truncate font-medium">{b.name}</span>
+                <button
+                  type="button"
+                  className={cn(
+                    "w-40 truncate text-left font-medium hover:text-primary",
+                    open === b.key && "text-primary",
+                  )}
+                  aria-expanded={open === b.key}
+                  onClick={() => setOpen(open === b.key ? null : b.key)}
+                >
+                  {b.name}
+                </button>
                 <Bar
                   value={b.count}
                   max={Math.max(...sorted.map((s) => s.count))}
@@ -297,6 +322,11 @@ function CategoriesTab() {
                     Make a rule
                   </Link>
                 )}
+                {open === b.key && (
+                  <div className="w-full">
+                    <CategoryPanel categoryKey={b.key} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -309,11 +339,11 @@ function CategoriesTab() {
 function SenderTable({
   rows,
   group,
-  onBin,
+  onAct,
 }: {
   rows: SenderRow[];
   group: "sender" | "domain";
-  onBin?: (row: SenderRow) => void;
+  onAct?: (row: SenderRow, group: "sender" | "domain") => void;
 }) {
   if (rows.length === 0) return <p className="p-5 text-sm text-muted-foreground">Nothing here.</p>;
   return (
@@ -390,15 +420,15 @@ function SenderTable({
                   >
                     <Workflow className="size-4" />
                   </Link>
-                  {onBin && (
+                  {onAct && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => onBin(row)}
-                      aria-label={`Move all from ${row.key} to Bin`}
+                      onClick={() => onAct(row, group)}
+                      aria-label={`Act on all mail from ${row.key}`}
                     >
                       <Trash2 />
-                      Bin all
+                      All their mail…
                     </Button>
                   )}
                 </div>
@@ -413,10 +443,10 @@ function SenderTable({
 
 function SendersTab({
   group,
-  onBin,
+  onAct,
 }: {
   group: "sender" | "domain";
-  onBin: (r: SenderRow) => void;
+  onAct: (row: SenderRow, group: "sender" | "domain") => void;
 }) {
   const [sort, setSort] = useState<"count" | "bytes" | "unread">("count");
   const [search, setSearch] = useState("");
@@ -462,11 +492,7 @@ function SendersTab({
         </div>
       </div>
       {rows.data ? (
-        <SenderTable
-          rows={rows.data}
-          group={group}
-          onBin={group === "sender" ? onBin : undefined}
-        />
+        <SenderTable rows={rows.data} group={group} onAct={onAct} />
       ) : (
         <LoaderCircle className="m-5 size-5 animate-spin text-muted-foreground" />
       )}
@@ -602,7 +628,11 @@ function LargestTab() {
   );
 }
 
-function UnsubscribeTab({ onBin }: { onBin: (r: SenderRow) => void }) {
+function UnsubscribeTab({
+  onAct,
+}: {
+  onAct: (row: SenderRow, group: "sender" | "domain") => void;
+}) {
   const rows = useQuery({
     queryKey: ["analysis", "unsubscribe"],
     queryFn: () => api.get<SenderRow[]>("/analysis/unsubscribe?limit=100"),
@@ -619,7 +649,7 @@ function UnsubscribeTab({ onBin }: { onBin: (r: SenderRow) => void }) {
         </CardDescription>
       </CardHeader>
       {rows.data ? (
-        <SenderTable rows={rows.data} group="sender" onBin={onBin} />
+        <SenderTable rows={rows.data} group="sender" onAct={onAct} />
       ) : (
         <LoaderCircle className="m-5 size-5 animate-spin text-muted-foreground" />
       )}
@@ -629,7 +659,8 @@ function UnsubscribeTab({ onBin }: { onBin: (r: SenderRow) => void }) {
 
 export function AnalysisPage() {
   const [tab, setTab] = useState<Tab>("senders");
-  const [binning, setBinning] = useState<SenderRow | null>(null);
+  const [acting, setActing] = useState<{ row: SenderRow; group: "sender" | "domain" } | null>(null);
+  const onAct = (row: SenderRow, group: "sender" | "domain") => setActing({ row, group });
 
   return (
     <div className="flex flex-col gap-6">
@@ -666,14 +697,28 @@ export function AnalysisPage() {
           ))}
         </div>
         <div role="tabpanel">
-          {tab === "senders" && <SendersTab group="sender" onBin={setBinning} />}
-          {tab === "domains" && <SendersTab group="domain" onBin={setBinning} />}
+          {tab === "senders" && <SendersTab group="sender" onAct={onAct} />}
+          {tab === "domains" && <SendersTab group="domain" onAct={onAct} />}
           {tab === "space" && <SpaceTab />}
+          {tab === "charts" && <ChartsTab />}
           {tab === "largest" && <LargestTab />}
-          {tab === "unsubscribe" && <UnsubscribeTab onBin={setBinning} />}
+          {tab === "unsubscribe" && <UnsubscribeTab onAct={onAct} />}
           {tab === "categories" && <CategoriesTab />}
         </div>
-        <BinSenderDialog sender={binning} onClose={() => setBinning(null)} />
+        <ActionDialog
+          key={acting ? `${acting.group}-${acting.row.key}` : "closed"}
+          selection={
+            acting
+              ? acting.group === "sender"
+                ? { sender: acting.row.key }
+                : { domain: acting.row.key }
+              : null
+          }
+          title={
+            acting ? `All mail from ${acting.group === "domain" ? "@" : ""}${acting.row.key}` : ""
+          }
+          onClose={() => setActing(null)}
+        />
       </NeedsGmail>
     </div>
   );

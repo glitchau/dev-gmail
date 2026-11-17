@@ -104,6 +104,7 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | `archived_attachments` | Each attachment inside an archived `.eml`: name, type, Content-ID, encoding, byte offsets, size (phase 4) |
 | `categories`, `classifications` | The AI category list; per message the category, confidence, model and list version, never its text (phase 5) |
 | `worker_tokens` | The PC worker's key (hashed), when it last asked and with which model (phase 5) |
+| `action_jobs` | One-off actions: the ids, the action and mode, the scope, progress (phase 6) |
 | `unsubscribes`, `saved_views` | Each sender unsubscribed from (how, when, result); saved searches and archive filters (phase 5) |
 
 ## Rules (phase 3, D-006, D-013, D-014)
@@ -195,6 +196,24 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 - **Rules:** `engine._still_to_do` keeps the Gmail search's matches the model put in the rule's
   category at or above its floor (D-023).
 - The guide for the PC is [AI_CATEGORIES.md](AI_CATEGORIES.md).
+
+## Mail, one-off actions, charts, rule ideas (phase 6, D-026 to D-031)
+
+| Part | Where |
+|---|---|
+| List (emails or conversations), reader, HTML, attachments, mark unread, More like this, actions | `app/api/mail.py` |
+| The reader's short-lived copies (`DATA_DIR/tmp/reader/`) | `app/mail/reader.py` |
+| One-off action jobs | `app/mail/actions.py` |
+| Timeline, treemap, calendar, category detail, rule suggestions | `app/api/insights.py` |
+| Pages | `frontend/src/routes/mail.tsx`, `mail-message.tsx`, `analysis-charts.tsx`; `components/action-dialog.tsx`, `charts.tsx` |
+
+- **Reader:** `messages.get format=raw` streamed through `RawSink` (as the archive), scanned
+  by `mime.scan`, shown by `render.html_document`; nothing else downloads a body.
+- **Actions:** a selection (ids, threads, sender, domain or a Mail filter) resolves to ids from
+  the synced metadata; `/mail/actions/preview` gives the count, `/mail/actions` needs the same
+  count and starts the job.
+- **Charts** read only `messages` and `classifications`; days and weeks use the browser's
+  time zone (`tz`, an IANA name, checked).
 
 ## Settings
 
