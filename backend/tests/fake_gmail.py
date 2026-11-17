@@ -1,9 +1,15 @@
 """A fake Gmail with the same methods as app.gmail.client.GmailClient, for tests.
 
+Raw messages for the archive are in `raw` (made-up .eml bytes); downloads are fed to the sink in
+small, odd-sized pieces, as a slow network would.
+
 It understands the subset of Gmail's search that rules build (from:, subject:, category:,
 label:, older_than:, larger:, has:attachment, is:/in:, negation, parentheses with OR), so rule
 tests run real queries against it.
 """
+
+import base64
+import json
 
 from app.gmail.client import GmailApiError, HistoryExpired
 
@@ -69,6 +75,11 @@ class FakeGmail:
         self.fail_trash: set[str] = set()
         self.user_labels: dict[str, str] = {}  # id -> name
         self.modified: list[tuple[list[str], list[str], list[str]]] = []
+        self.raw: dict[str, bytes] = {}
+        self.downloads: list[str] = []
+        self.untrashed: list[str] = []
+        self.inserted: list[str] = []
+        self.piece = 7
 
     # --- search ------------------------------------------------------------------------
 
@@ -175,6 +186,29 @@ class FakeGmail:
             m = self.messages[message_id]
             labels = [label for label in m["labelIds"] if label not in remove]
             m["labelIds"] = labels + [label for label in add if label not in labels]
+
+    def download_raw(self, message_id: str, sink) -> bool:
+        if message_id not in self.messages or message_id not in self.raw:
+            return False
+        self.downloads.append(message_id)
+        encoded = base64.urlsafe_b64encode(self.raw[message_id]).decode()
+        body = json.dumps({"raw": encoded}).encode()
+        sink(body[i : i + self.piece] for i in range(0, len(body), self.piece))
+        return True
+
+    def untrash(self, message_id: str) -> None:
+        self.untrashed.append(message_id)
+        m = self.messages[message_id]
+        m["labelIds"] = [label for label in m["labelIds"] if label != "TRASH"]
+
+    def insert_raw(self, chunks, size: int) -> str:
+        data = b"".join(chunks())
+        assert len(data) == size
+        new_id = f"ins{len(self.inserted) + 1}"
+        self.inserted.append(new_id)
+        self.raw[new_id] = data
+        self.messages[new_id] = {**message(new_id), "labelIds": []}
+        return new_id
 
 
 def query_ids(fake: FakeGmail, query: str) -> list[str]:

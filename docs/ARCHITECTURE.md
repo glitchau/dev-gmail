@@ -33,7 +33,8 @@ In production nginx on the server terminates HTTPS and forwards to the app on
 | `backend/app/config.py` | Every setting (environment variables, `.env` in development) |
 | `backend/app/models.py` | SQLAlchemy tables |
 | `backend/app/security/` | `passwords` (Argon2id), `totp`, `crypto` (Fernet), `sessions` (cookie, CSRF, lockout, client address) |
-| `backend/app/api/` | `auth` (sign-in), `system` (health, overview); later `gmail`, `analysis`, `rules`, `archive`, `activity` |
+| `backend/app/api/` | `auth` (sign-in), `system` (health, overview), `gmail`, `analysis`, `rules` (and the activity log), `archive` |
+| `backend/app/archive/` | `store` (save, check, apply the mode, put back), `mime` (where the parts are, decoding), `render` (the safe HTML), `jobs` (hand-picked archiving) |
 | `backend/app/cli.py` | `create-admin`, `reset-password`, `reset-totp`, `generate-key` |
 | `backend/alembic/` | Migrations; the container runs `alembic upgrade head` as it starts |
 | `frontend/src/lib/` | `api.ts` (the only fetch wrapper), `auth.tsx`, `theme.tsx`, `utils.ts` |
@@ -82,11 +83,7 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 - **Actions:** move to Bin with `users.messages.trash`, one message at a time in parallel; later
   labels with `batchModify`. Never `messages.delete` (D-004). "Bin all from a sender" (D-012)
   needs the previewed count and logs every id it moved.
-- **Archive:** `users.messages.get?format=raw` gives the original RFC 822 message. It is written
-  to `DATA_DIR/archive/<yyyy>/<mm>/<gmail id>/message.eml`, its attachments extracted beside it,
-  and a row with its SHA-256, size, sender, subject, date and labels saved. The copy is
-  re-read and checked against the hash before the Gmail copy is binned or labelled (D-007).
-  Files are never changed once written.
+- **Archive:** see [The archive](#the-archive-phase-4-d-016-to-d-020) below.
 
 ### Tables
 
@@ -96,8 +93,10 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | `gmail_accounts` | The one connected address, encrypted refresh token, granted scopes, last `historyId`, sync state and progress (phase 2) |
 | `oauth_states` | Google sign-ins in progress: hashed state, encrypted PKCE verifier, 10-minute expiry (phase 2) |
 | `messages` | Metadata of every message except Spam and Bin (no bodies): ids, sender and domain, subject, date, size, labels, category, read/starred/important, unsubscribe header, attachments flag (phase 2) |
-| Planned: `rules`, `rule_runs`, `rule_run_items` | Rule definitions (conditions as JSON, Gmail query, action, schedule, approval) and each run with what it touched |
-| Planned: `archived_messages`, `archived_attachments` | What was archived, where, its hash and metadata |
+| `rules`, `rule_runs`, `rule_run_items` | Rule definitions (conditions as JSON, Gmail query, actions, approval) and each run with what it touched (phase 3) |
+| `archive_jobs` | Archiving picked by hand: the ids, the mode, progress, failures (phase 4) |
+| `archived_messages` | Each archived email: its file, SHA-256, size, sender, To/Cc, subject, date, labels (ids and names), where its text and HTML bodies are, what was done to the Gmail copy, any restore (phase 4) |
+| `archived_attachments` | Each attachment inside an archived `.eml`: name, type, Content-ID, encoding, byte offsets, size (phase 4) |
 | Planned: `classifications` | Optional local-AI categories per message (phase 5) |
 
 ## Rules (phase 3, D-006, D-013, D-014)
@@ -125,6 +124,48 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 - **When:** approved, enabled rules run after the scheduled daily sync, in the same mailbox job
   (`sync.run_exclusive`: one sync or run at a time); Run now runs one in the background and the
   page polls the rule.
+
+## The archive (phase 4, D-016 to D-020)
+
+| Part | Where |
+|---|---|
+| Save, check, bin / keep / label, put back | `app/archive/store.py` |
+| Where each body and attachment is in a `.eml`; decoding them | `app/archive/mime.py` |
+| The HTML for the sandboxed frame | `app/archive/render.py` |
+| Hand-picked archiving as a background job | `app/archive/jobs.py` |
+| API: summary, search, jobs, browse, read, downloads, zip, restore | `app/api/archive.py` |
+| Rules' Archive action | `app/rules/engine.py` (`_act`), `app/rules/definition.py` (`archive_mode`) |
+
+```
+ Gmail ──format=raw, streamed──▶ RawSink: base64url → DATA_DIR/tmp/<id>.<rnd>.part (+ SHA-256)
+                                   │ move (same disk, atomic)
+                                   ▼
+                     DATA_DIR/archive/<yyyy>/<mm>/<gmail id>.eml   read back, hash checked,
+                                   │                               made read-only, parts scanned
+                                   ▼
+              archived_messages + archived_attachments rows (offsets)    ──▶ then, in Gmail:
+                                                                            Bin | keep | label
+```
+
+- **Picking:** `POST /archive/search` lists what a Gmail search (or a list of ids) matches, up
+  to 500, from the synced metadata where it can; `POST /archive/jobs` archives the ticked ones
+  in the background (`sync.run_exclusive`: one mailbox job at a time). Rules with the Archive
+  action do the same inside their run.
+- **Saving:** worker threads (`GMAIL_CONCURRENCY`) download and check; the calling thread
+  records rows and changes Gmail a chunk at a time and commits, so progress survives. Starred
+  mail is archived but never binned. A file already archived is checked by hash, not written
+  again; a mismatch means Gmail is left alone. Below `ARCHIVE_MIN_FREE_MB` free, archiving
+  stops. A restart marks a running job as interrupted and clears `DATA_DIR/tmp`.
+- **Reading:** `GET /archive/messages/{id}` gives the headers, the text body and the attachment
+  list; `/html` serves the HTML with `default-src 'none'; img-src data:` and a sandbox, inline
+  images embedded, and the app frames it in a sandboxed iframe (D-018). `/eml`,
+  `/attachments/{id}` (decoded from the offsets, always a download) and `/archive/export`
+  (a streamed zip of a filter's emails) download.
+- **Putting back** (`/restore`, D-019): `untrash` if Gmail still has it in the Bin;
+  `messages.insert` of the saved file, then its old labels, if Gmail no longer has it; refused
+  if it is still in Gmail.
+- **Off the server** (D-020): the archive folder only ever gains files, so the deployment's
+  nightly copy only needs the ones it doesn't have.
 
 ## Settings
 

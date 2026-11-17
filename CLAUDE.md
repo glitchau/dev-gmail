@@ -7,8 +7,9 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Alembic, PostgreSQL; uv.
   Frontend: React 19 + TypeScript + Vite + Tailwind 4, TanStack Query, React Router, lucide icons.
   One Docker image serves both (D-003).
-- Status: phases 1 to 3 done (foundation; Gmail connect, sync, analysis; rules and
-  activity); phase 4 (archive to the server) next.
+- Status: phases 1 to 4 done (foundation; Gmail connect, sync, analysis; rules and
+  activity; the archive); phase 5 (local AI categories, polish) next. Phase 4's off-server copy
+  of the archive is a change in the deployment repository (D-020).
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
 
@@ -50,8 +51,14 @@ All checks pass before a commit. Tests without a local database: start a throwaw
   run is logged in `rule_runs` / `rule_run_items` and `audit_events`. Rules match with
   Gmail's search (D-013): extend `app/rules/definition.py` and `tests/fake_gmail.py`
   together.
-- **Archive files are written once and never changed** (D-007): verify the saved copy (hash)
-  before the Gmail copy is binned or labelled.
+- **Archive files are written once and never changed** (D-007, D-017): `app/archive/store.py`
+  saves, re-reads and hashes the copy before the Gmail copy is binned or labelled, and checks
+  an already-saved file's hash instead of writing it again. Only finished files are under
+  `DATA_DIR/archive/` (downloads in progress are in `DATA_DIR/tmp/`). Attachments stay inside
+  the `.eml`; `app/archive/mime.py` finds and decodes them by byte offset. Nothing reads a whole
+  email into memory (256 MB container).
+- **Archived HTML is shown only through `/api/archive/messages/{id}/html`** with its strict CSP
+  and in the sandboxed `<iframe>` (D-018). Attachments are always downloads, never shown.
 - Secrets kept in the database (TOTP secret, Gmail token) go through `app/security/crypto.py`.
 - Settings are environment variables: add each new one to `app/config.py`, `.env.example` (with
   a comment) and, if production needs it, docs/DEPLOY.md, and tell the owner it must be added to

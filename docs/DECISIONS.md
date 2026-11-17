@@ -165,3 +165,67 @@ entry: Date, Context, Options considered, Decision, Consequences.
 - Consequences: a first sync reads about 1,800 emails a minute (so roughly 6 minutes per
   10,000); a failed one carries on from where it stopped, by itself within 10 minutes or with
   Sync now.
+
+## D-016: Archiving: picked from a search, from the analysis, or by a rule
+- Date: 2026-11-17
+- Context: the owner chose all three ways to pick what to archive: search then tick, buttons in
+  the analysis, and rules.
+- Decision: an Archive page searches Gmail (typed, or built from the rule condition form) and
+  lists up to 500 matches (the cap of D-014) with what the archive already has; the owner ticks
+  which to archive and chooses what happens to the Gmail copy: move to the Bin (default),
+  leave it, or add a label. The analysis links there: a sender or domain (`from:`), the largest
+  emails (one, or everything over 10 MB). Rules get an Archive action with the same three
+  modes; it can't be combined with other actions. Archive-and-keep rules leave out what is
+  already archived, so a second run does nothing. Hand-picked archiving runs as a background
+  mailbox job (`archive_jobs`, one job at a time with syncs and rules) and is logged
+  (`archive.job`). Starred emails can be archived but are never binned.
+- Consequences: `archive_mode` is part of a rule's definition, but only counted in its hash for
+  archiving rules, so rules approved before it existed keep their approval.
+
+## D-017: The archive keeps the original .eml only; attachments are found inside it
+- Date: 2026-11-17
+- Context: D-007 planned the `.eml` plus each attachment extracted beside it. The owner chose
+  the `.eml` only, with attachments extracted on download: about 40% less disk, since the `.eml`
+  already holds every attachment. The container has 256 MB (D-003) and big emails are exactly
+  the ones worth archiving.
+- Decision: supersedes D-007's "attachments extracted beside it". Each email is streamed from
+  Gmail (`format=raw`), decoded to `DATA_DIR/tmp/` as it arrives and hashed, moved to
+  `DATA_DIR/archive/<yyyy>/<mm>/<gmail id>.eml`, read back and checked against the hash, then
+  made read-only. One pass over the file records where its text, HTML and attachments are
+  (byte offsets, in `archived_messages.body_parts` and `archived_attachments`); downloads
+  decode from there. An email already in the archive is checked against its hash, never
+  written again; if it doesn't match, Gmail is not touched. Archiving stops while less than
+  `ARCHIVE_MIN_FREE_MB` (2048) would be free.
+- Consequences: no email is ever held in memory whole; the archive folder holds only finished,
+  checked files, so it can be copied as it is (D-020).
+
+## D-018: Reading archived mail safely, and downloading it
+- Date: 2026-11-17
+- Context: the owner wanted to read archived emails in the page, download the `.eml` and
+  attachments, and download a filtered set as a zip.
+- Decision: the HTML is served on its own path with a Content-Security-Policy that allows no
+  scripts and loads nothing from anywhere (`default-src 'none'; img-src data:`, sandboxed), and
+  shown in a sandboxed iframe; inline (cid:) images are embedded as data: URIs; meta refresh,
+  `<link>` and `<base>` tags are removed; links open in a new tab without a referrer. Remote
+  images stay blocked so senders can't tell it was opened. The text body is shown as text.
+  Attachments are always downloads (`application/octet-stream`), never shown. A zip of what a
+  filter shows is streamed (at most 20,000 emails) and logged (`archive.exported`).
+- Consequences: newsletters look plainer than in Gmail (no remote images).
+
+## D-019: Putting an archived email back into Gmail
+- Date: 2026-11-17
+- Context: the owner wanted a way back, also after Gmail has emptied its Bin (30 days, D-004).
+- Decision: if the email is in Gmail's Bin it is taken out (`untrash`), so the original returns
+  as it was; if Gmail no longer has it, the saved `.eml` is uploaded (`messages.insert`, dated
+  by its Date header) and given back the labels it had that still exist; if it is still in
+  Gmail, nothing happens, so there is never a second copy. The archived file stays. Logged as
+  `archive.restored`.
+
+## D-020: The off-server copy of the archive: this PC pulls new files nightly
+- Date: 2026-11-17
+- Context: D-007 left how the archive leaves the server open. The owner chose the PC pulling
+  nightly over Tailscale, like the deployment repository's backup Option A.
+- Decision: the archive leaves the nightly full backup; each night this PC copies the archive
+  files it doesn't have yet. Files never change once written (D-017), so "not there yet" is
+  enough. Done in the deployment repository after this phase is merged.
+- Consequences: until then, the archive is in the nightly backup as before.

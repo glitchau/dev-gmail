@@ -46,13 +46,30 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 - [x] Templates, including "Job adverts older than 14 days → Bin"; "Make a rule" from a sender
       in the analysis
 
-## Phase 4: Archive (next)
+## Phase 4: Archive (done, 2026-11-17, apart from the web-infra side of the copy)
 
-- Archive selected emails or by rule (a new rule action): `.eml` + attachments, verify, then
-  Bin / keep / label
-- Archive browser: filter by date, sender, label; search sender and subject; download
-- Incremental off-server copy of the archive (needs a web-infra change: leave the archive out of
-  the nightly tarball and copy new files to the owner's PC or backup machine over Tailscale)
+- [x] Archive emails picked from a Gmail search (or one built from rule conditions), from a
+      sender or the largest emails in the analysis, or with a rule's new Archive action; then
+      Bin / keep / label the Gmail copy (D-016; `backend/tests/test_archive.py`
+      `test_search_lists_*`, `test_archive_saves_checks_then_bins_but_keeps_starred`,
+      `test_label_mode_labels_the_gmail_copy`, `test_rule_archives_and_a_second_run_does_nothing`,
+      frontend `archive.test.tsx`)
+- [x] The original `.eml` only, streamed to disk, re-read and hashed before Gmail is touched;
+      written once, read-only; an already-saved file is checked, not rewritten; the disk guard
+      (D-017; `test_raw_sink_*`, `test_scan_*`, `test_an_archived_email_is_checked_not_saved_again`,
+      `test_a_changed_archive_file_is_never_binned`, `test_a_nearly_full_disk_stops_archiving`)
+- [x] Rules approved before the Archive action keep their approval
+      (`test_existing_rules_keep_their_approval`)
+- [x] Archive browser: search sender and subject, filter by label, dates, attachments; pages
+      (`test_browse_filters_and_labels`)
+- [x] Read an email in the page (sandboxed HTML, remote content blocked) or as text; download
+      the `.eml`, an attachment, or everything a filter shows as a zip (D-018;
+      `test_reading_an_email_shows_text_and_a_sandboxed_html`,
+      `test_downloads_give_back_the_exact_bytes`)
+- [x] Put an email back into Gmail: out of the Bin, or uploaded again; never a second copy
+      (D-019; `test_putting_back_untrashes_or_uploads_never_duplicates`)
+- [ ] Incremental off-server copy: this PC pulls new archive files nightly over Tailscale and
+      the archive leaves the nightly tarball (D-020; a change in the deployment repository)
 
 ## Phase 5: Local AI categories and polish (planned)
 

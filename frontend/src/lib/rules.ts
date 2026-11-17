@@ -1,10 +1,18 @@
-import type { Rule, RuleAction, RuleDefinition, RunStatus } from "./api";
+import type { ArchiveMode, Rule, RuleAction, RuleDefinition, RunStatus } from "./api";
 
 export const ACTION_LABEL: Record<RuleAction, string> = {
   trash: "Move to Bin",
   label: "Add label",
   mark_read: "Mark read",
   remove_inbox: "Remove from Inbox",
+  archive: "Archive",
+};
+
+/** What happens to the Gmail copy once the archived one is checked (D-007). */
+export const ARCHIVE_MODE_LABEL: Record<ArchiveMode, string> = {
+  bin: "Move to Bin",
+  keep: "Leave in Gmail",
+  label: "Add a Gmail label",
 };
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
@@ -33,6 +41,7 @@ export function emptyDefinition(): RuleDefinition {
     actions: ["trash"],
     label_name: "",
     include_important: false,
+    archive_mode: "bin",
   };
 }
 

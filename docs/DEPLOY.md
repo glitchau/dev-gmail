@@ -9,11 +9,12 @@ host it. What it needs from that host:
 | Port | Listens on `APP_HOST:PORT` (image default `0.0.0.0:8000`). With host networking, set both, e.g. `127.0.0.1` and the host's port |
 | Health | `GET /api/health` answers 200 once the database is reachable; allow about a minute for migrations at start |
 | Database | `DATABASE_URL=postgresql://user:password@host:5432/name`, a login that owns its own database. Migrations run when the container starts |
-| Persistent files | `/data` (`DATA_DIR`): the email archive. Must survive deploys and be backed up |
+| Persistent files | `/data` (`DATA_DIR`): `archive/<yyyy>/<mm>/<gmail id>.eml`, written once and never changed, so new files can be copied off the host incrementally (D-020); `tmp/` holds downloads in progress and is never worth copying. Must survive deploys |
+| Disk | The archive grows by the size of what you archive (the original emails). Archiving stops while less than `ARCHIVE_MIN_FREE_MB` (2048) is free |
 | Settings | Everything in `.env.example`; in production `APP_ENV=production` (set by the image), `ENCRYPTION_KEY`, `TRUSTED_PROXIES=127.0.0.1,::1` behind a local proxy; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_URL` (the HTTPS address Google redirects back to) |
 | HTTPS | Required in production: cookies are Secure, and Google only redirects to HTTPS (or localhost) |
 | Memory | About 150 MB; a 256 MB limit is enough (D-003). The daily sync runs inside it |
-| Outbound | HTTPS to `accounts.google.com`, `oauth2.googleapis.com` and `gmail.googleapis.com` |
+| Outbound | HTTPS to `accounts.google.com`, `oauth2.googleapis.com` and `gmail.googleapis.com` (including its `/upload/` path, to put an archived email back) |
 | Uploads | None; requests are small |
 
 `ENCRYPTION_KEY` must stay the same for the life of the database: keep a copy with the other

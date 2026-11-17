@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     # Gmail quota units spent per second at most (D-015). Gmail allows 15,000 a minute per user
     # (250/s); 150 leaves room for the rules and the site. Reading one email's metadata costs 5.
     gmail_units_per_second: float = 150
+    # Archiving stops while the disk holding DATA_DIR has less than this much free (D-017).
+    archive_min_free_mb: int = 2048
 
     @property
     def gmail_configured(self) -> bool:
@@ -81,7 +83,13 @@ class Settings(BaseSettings):
 
     @property
     def archive_dir(self) -> Path:
+        """Finished, checked archive files only (copied off the server as they are)."""
         return self.data_dir / "archive"
+
+    @property
+    def tmp_dir(self) -> Path:
+        """Downloads in progress: the same disk as the archive, so moving one in is atomic."""
+        return self.data_dir / "tmp"
 
 
 @lru_cache

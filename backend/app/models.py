@@ -1,4 +1,4 @@
-"""Database tables. Rule and archive tables arrive with their phases (docs/ROADMAP.md)."""
+"""Database tables (docs/ARCHITECTURE.md lists them)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -222,3 +222,121 @@ class RuleRunItem(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     # sample (preview) | done | failed | skipped
     outcome: Mapped[str] = mapped_column(String(16))
+
+
+class ArchiveJob(Base):
+    """Archiving emails picked by hand (D-016): which ones, what then, and how it went."""
+
+    __tablename__ = "archive_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    # The search they were picked from, for the record ("" when picked another way).
+    query: Mapped[str] = mapped_column(Text, default="")
+    # What happens to the Gmail copy once the saved one is checked: bin | keep | label (D-007).
+    mode: Mapped[str] = mapped_column(String(16))
+    label_name: Mapped[str] = mapped_column(String(100), default="")
+    gmail_ids: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    # running | done | partial | error
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    requested: Mapped[int] = mapped_column(Integer, default=0)
+    done: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    # [{gmail_id, error}] for the emails that failed.
+    failures: Mapped[list[dict[str, str]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ArchivedMessage(Base):
+    """One email saved on the server (D-007, D-017): where its .eml is, its hash, its metadata.
+
+    The file is written once and never changed; this row may change (what was done to the Gmail
+    copy, a restore).
+    """
+
+    __tablename__ = "archived_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    gmail_id: Mapped[str] = mapped_column(String(32), unique=True)
+    thread_id: Mapped[str] = mapped_column(String(32))
+    # Relative to the archive folder: <yyyy>/<mm>/<gmail id>.eml
+    path: Mapped[str] = mapped_column(String(300), unique=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    from_name: Mapped[str] = mapped_column(String(300), default="")
+    from_email: Mapped[str] = mapped_column(String(320), index=True)
+    from_domain: Mapped[str] = mapped_column(String(255), index=True)
+    to_addrs: Mapped[str] = mapped_column(Text, default="")
+    cc_addrs: Mapped[str] = mapped_column(Text, default="")
+    subject: Mapped[str] = mapped_column(Text, default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    label_ids: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    label_names: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    has_attachments: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Where the text and HTML bodies are in the file: [{type, start, end, encoding, charset}].
+    body_parts: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    archived_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    # manual | rule
+    source: Mapped[str] = mapped_column(String(16))
+    job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("archive_jobs.id", ondelete="SET NULL"), index=True
+    )
+    rule_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("rule_runs.id", ondelete="SET NULL"), index=True
+    )
+    # What was done to the Gmail copy: binned | labelled | kept | kept_starred
+    gmail_action: Mapped[str] = mapped_column(String(16), default="kept")
+    gmail_action_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Put back into Gmail (D-019): when, as which message, and how (untrash | insert).
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    restored_gmail_id: Mapped[str | None] = mapped_column(String(32))
+    restored_how: Mapped[str | None] = mapped_column(String(16))
+
+    attachments: Mapped[list["ArchivedAttachment"]] = relationship(
+        back_populates="message",
+        cascade="all, delete-orphan",
+        order_by="ArchivedAttachment.position",
+    )
+
+
+class ArchivedAttachment(Base):
+    """An attachment inside an archived .eml: where its bytes are, decoded on download (D-017)."""
+
+    __tablename__ = "archived_attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("archived_messages.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    filename: Mapped[str] = mapped_column(Text, default="")
+    content_type: Mapped[str] = mapped_column(String(200))
+    content_id: Mapped[str] = mapped_column(String(300), default="")
+    # Shown inside the email (an image the HTML refers to) rather than attached to it.
+    inline: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Content-Transfer-Encoding: base64 | quoted-printable | 7bit | 8bit | binary
+    encoding: Mapped[str] = mapped_column(String(32))
+    offset_start: Mapped[int] = mapped_column(BigInteger)
+    offset_end: Mapped[int] = mapped_column(BigInteger)
+    # Roughly the decoded size.
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+
+    message: Mapped[ArchivedMessage] = relationship(back_populates="attachments")

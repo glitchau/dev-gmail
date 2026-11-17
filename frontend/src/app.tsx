@@ -7,7 +7,9 @@ import { LoginPage } from "@/routes/login";
 import { OverviewPage } from "@/routes/overview";
 import { AnalysisPage } from "@/routes/analysis";
 import { ActivityPage } from "@/routes/activity";
-import { ArchivePage } from "@/routes/placeholders";
+import { ArchivePage } from "@/routes/archive";
+import { ArchiveMessagePage } from "@/routes/archive-message";
+import { ArchiveNewPage } from "@/routes/archive-new";
 import { RuleEditorPage } from "@/routes/rule-editor";
 import { RulesPage } from "@/routes/rules";
 import { SettingsPage } from "@/routes/settings";
@@ -38,6 +40,8 @@ export function App() {
         <Route path="rules/new" element={<RuleEditorPage />} />
         <Route path="rules/:id" element={<RuleEditorPage />} />
         <Route path="archive" element={<ArchivePage />} />
+        <Route path="archive/new" element={<ArchiveNewPage />} />
+        <Route path="archive/:id" element={<ArchiveMessagePage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
