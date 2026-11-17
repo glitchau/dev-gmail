@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from app.db import get_sessionmaker
 from app.gmail import oauth, sync
+from app.gmail.client import GmailApiError
 from app.gmail.parse import parse_metadata, unsubscribe_link
 from app.models import AdminUser, AuditEvent, GmailAccount, Message, OAuthState
 from app.security import crypto
@@ -230,6 +231,54 @@ def test_expired_history_falls_back_to_a_full_sync(client, signed_in, mailbox, m
     with get_sessionmaker()() as db:
         assert db.scalar(select(GmailAccount)).sync_kind == "full"
     assert count_messages() == 4
+
+
+def test_an_interrupted_first_sync_carries_on_where_it_stopped(mailbox, monkeypatch):
+    """D-015: the owner's first sync stopped on Gmail's quota; the next one must not start over."""
+    monkeypatch.setattr(sync, "make_client", lambda account: mailbox)
+    monkeypatch.setattr(sync, "CHUNK", 2)
+    with get_sessionmaker()() as db:
+        db.add(
+            GmailAccount(
+                email=mailbox.email, refresh_token_enc=crypto.encrypt("t"), scopes=oauth.SCOPE
+            )
+        )
+        db.commit()
+
+    fetched: list[str] = []
+    real = mailbox.get_metadata
+
+    def flaky(message_id):
+        if len(fetched) == 3:
+            raise GmailApiError(403, "Quota exceeded")
+        fetched.append(message_id)
+        return real(message_id)
+
+    mailbox.get_metadata = flaky
+    sync.start_sync("auto", background=False)
+    with get_sessionmaker()() as db:
+        account = db.scalar(select(GmailAccount))
+        assert account.sync_state == "error" and account.history_id is None
+    stored = count_messages()
+    assert stored == 2  # the first chunk was saved
+
+    fetched.clear()
+    mailbox.get_metadata = lambda message_id: fetched.append(message_id) or real(message_id)
+    sync.start_sync("auto", background=False)
+    assert len(fetched) == 5 - stored  # only the ones it didn't have
+    assert count_messages() == 5
+    with get_sessionmaker()() as db:
+        account = db.scalar(select(GmailAccount))
+        assert account.sync_state == "idle" and account.sync_done == 5 and account.sync_total == 5
+
+
+def test_a_requested_full_resync_refreshes_everything(client, signed_in, mailbox, monkeypatch):
+    connect(mailbox, monkeypatch)
+    fetched: list[str] = []
+    real = mailbox.get_metadata
+    mailbox.get_metadata = lambda message_id: fetched.append(message_id) or real(message_id)
+    sync.start_sync("full", background=False)
+    assert len(fetched) == 5
 
 
 def test_a_failed_sync_is_recorded(client, signed_in, mailbox, monkeypatch):

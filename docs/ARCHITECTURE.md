@@ -70,9 +70,11 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   `historyId`, `users.messages.list` (Spam and Bin excluded) for the ids, `has:attachment` for
   the attachment flag, then `users.messages.get?format=metadata` (From, Subject, Date,
   List-Unsubscribe; size, labels) for each, `GMAIL_CONCURRENCY` at a time, stored in chunks of
-  200 with progress. Incremental: `users.history.list` from the stored `historyId`; changed
-  messages are refetched, deleted or binned ones removed. If the history is too old, a full sync
-  runs instead. Requests back off on rate limits and retry server errors. One sync at a time,
+  200 with progress; an interrupted first sync resumes with the emails it doesn't have yet.
+  Incremental: `users.history.list` from the stored `historyId`; changed messages are
+  refetched, deleted or binned ones removed. If the history is too old, a full sync runs
+  instead. Every call spends its quota cost from one shared budget (`QuotaBudget`,
+  `GMAIL_UNITS_PER_SECOND`, D-015); quota and rate errors wait and retry, as do server errors. One sync at a time,
   in a background thread; the scheduler thread starts one daily.
 - **Analysis** (`app/api/analysis.py`): SQL over `messages` only: summary, by year and
   category, senders and domains (count, space, unread share, last read; D-011), largest emails,

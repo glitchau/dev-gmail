@@ -148,3 +148,20 @@ entry: Date, Context, Options considered, Decision, Consequences.
   number. Each run re-checks every email's labels before acting, records every email it
   touched (`rule_run_items`), updates the local metadata and writes a `rule.run` audit event,
   which the Activity page lists.
+
+## D-015: Stay under Gmail's quota, and resume an interrupted first sync
+- Date: 2026-11-17
+- Context: the owner's first real sync stopped with "Quota exceeded for quota metric 'Total
+  Query Cost' and limit 'Units per minute per user'". Gmail allows each user 15,000 quota units
+  a minute (reading one email's metadata costs 5); 8 parallel requests went well past it, the
+  client didn't treat that 403 as "slow down", and the next attempt started from scratch.
+- Decision: every Gmail call takes its cost from one budget shared by all threads,
+  `GMAIL_UNITS_PER_SECOND` (default 150, 9,000 a minute, leaving room for rules and the site);
+  `GMAIL_CONCURRENCY` defaults to 4. A 429, or a 403 that says the rate or quota is exceeded,
+  waits (Retry-After, or 2, 4, 8... up to 60 seconds, with jitter), holds the other threads back
+  and retries, up to 8 attempts. Until a first full sync has finished, a new attempt only
+  fetches emails not stored yet; a requested full re-sync of a finished mailbox still refreshes
+  everything.
+- Consequences: a first sync reads about 1,800 emails a minute (so roughly 6 minutes per
+  10,000); a failed one carries on from where it stopped, by itself within 10 minutes or with
+  Sync now.
