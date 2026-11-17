@@ -1,0 +1,76 @@
+# dev-gmail (Mail Tidy)
+
+A private website for the owner's one Gmail mailbox: analyse it, tidy it with rules (move to
+Bin, archive, label), and archive chosen emails with their attachments on the owner's server.
+Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev.
+
+- Backend: Python 3.12, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Alembic, PostgreSQL; uv.
+  Frontend: React 19 + TypeScript + Vite + Tailwind 4, TanStack Query, React Router, lucide icons.
+  One Docker image serves both (D-003).
+- Status: phase 1 (foundation) done; phase 2 (Gmail connect and analysis) next.
+- This repository works on its own: it never refers to the deployment repository in code, build
+  or configuration (D-001).
+
+## Start of every session
+
+1. Read this file, [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
+2. Then what the task needs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (sign-in, Gmail API
+   use, rules, archive, planned tables), [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md),
+   [docs/RUN_LOCALLY.md](docs/RUN_LOCALLY.md), [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Commands
+
+Node is at `C:\Program Files\nodejs` (Git Bash: `export PATH="/c/Program Files/nodejs:$PATH"`).
+
+| Task | Command (from the folder shown) |
+|---|---|
+| Every check (as CI) | repo root: `scripts\check.ps1` |
+| Backend tests | `backend`: `uv run pytest` (needs `TEST_DATABASE_URL`; the tests empty that database) |
+| Backend lint / format | `backend`: `uv run ruff check .` / `uv run ruff format .` |
+| Run API (dev) | `backend`: `uv run uvicorn app.main:app --reload --port 8000` |
+| New migration | `backend`: `uv run alembic revision --autogenerate -m "<what>"`, review it, `uv run alembic upgrade head`; `uv run alembic check` must then say nothing to do |
+| Frontend checks | `frontend`: `npm run lint`, `npm run typecheck`, `npm test`, `npm run format:check`, `npm run build` |
+| Run UI (dev) | `frontend`: `npm run dev` (http://localhost:5173, forwards `/api` to :8000) |
+| Production image | repo root: `docker compose up --build` (its own PostgreSQL; http://localhost:8000) |
+| Admin commands | `backend`: `uv run python -m app.cli create-admin` / `reset-password` / `reset-totp` / `generate-key` |
+
+All checks pass before a commit. Tests without a local database: start a throwaway
+`postgres:17-alpine` container and point `TEST_DATABASE_URL` at it.
+
+## Conventions
+
+- **Every protected route depends on `require_admin`** (`app/security/sessions.py`), which also
+  checks the CSRF header on writes. Only `/api/health` and the sign-in routes are public.
+- **Gmail:** scope `gmail.modify` only. Deleting is always `trash` (move to Bin), never
+  `messages.delete` (D-004). Sync metadata, not bodies, unless a feature needs the body.
+- **Rules never act without a preview and approval** (D-006); every action is logged in
+  `audit_events` / the rule run tables with what it touched.
+- **Archive files are written once and never changed** (D-007): verify the saved copy (hash)
+  before the Gmail copy is binned or labelled.
+- Secrets kept in the database (TOTP secret, Gmail token) go through `app/security/crypto.py`.
+- Settings are environment variables: add each new one to `app/config.py`, `.env.example` (with
+  a comment) and, if production needs it, docs/DEPLOY.md, and tell the owner it must be added to
+  the production settings.
+- Schema changes are Alembic migrations that also downgrade.
+- Python: ruff (line length 100), type hints. TypeScript: strict, ESLint, Prettier (100).
+- Frontend: call the API only through `src/lib/api.ts`; build UI from `src/components/ui` with
+  the theme's semantic colour tokens (`bg-card`, `text-muted-foreground`, `bg-primary`...),
+  never raw palette colours, so dark and light stay consistent (D-008). No CDN assets.
+- Work on a branch and merge into `main` through a pull request; `main` is what gets deployed.
+
+## Hard rules
+
+- **Never commit, log, print or put in tests real mail**, the archive (`data/`), `.env`, OAuth
+  client secrets, tokens or keys. Test data is made up.
+- **Mail goes only between Google, the server and (if enabled) the owner's PC.** No other
+  service, no analytics, no CDN.
+- **Never delete permanently.** No public sign-up, no default password, one admin account.
+- Don't run anything against the owner's real Gmail account, and don't deploy, without the
+  owner's go-ahead.
+- Don't install software, register services or change system settings without asking.
+
+## Living docs
+
+- DECISIONS.md is append-only (`D-xxx`, never reused): supersede, don't edit.
+- ROADMAP.md: tick items as they are done, naming the test that proves each.
+- Update docs in the same commit as the code they describe.

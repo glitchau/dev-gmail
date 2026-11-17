@@ -1,0 +1,25 @@
+# Secrets, real mail and local build output never go into the image.
+.env
+.env.*
+!.env.example
+data/
+backups/
+*.eml
+*.mbox
+*.pem
+*.key
+
+.git/
+.github/
+.vscode/
+.idea/
+docs/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+backend/.venv/
+backend/tests/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/

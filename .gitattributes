@@ -1,0 +1,6 @@
+* text=auto
+# Runs in Linux (the image, the server): LF always.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.py text eol=lf
+*.ps1 text eol=crlf

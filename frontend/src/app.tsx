@@ -1,0 +1,41 @@
+import { LoaderCircle } from "lucide-react";
+import { Navigate, Route, Routes } from "react-router";
+
+import { AppShell } from "@/components/layout/app-shell";
+import { useAuth } from "@/lib/auth";
+import { LoginPage } from "@/routes/login";
+import { OverviewPage } from "@/routes/overview";
+import { ActivityPage, AnalysisPage, ArchivePage, RulesPage } from "@/routes/placeholders";
+import { SettingsPage } from "@/routes/settings";
+
+export function App() {
+  const { me, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="grid min-h-dvh place-items-center" aria-busy="true">
+        <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-label="Loading" />
+      </div>
+    );
+  }
+
+  if (!me?.authenticated) {
+    // A half-finished sign-in (password done) resumes at the code step.
+    const step = me?.stage === "password" ? (me.totp_enabled ? "totp" : "totp_setup") : "password";
+    return <LoginPage key={step} initialStep={step} />;
+  }
+
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route index element={<OverviewPage />} />
+        <Route path="analysis" element={<AnalysisPage />} />
+        <Route path="rules" element={<RulesPage />} />
+        <Route path="archive" element={<ArchivePage />} />
+        <Route path="activity" element={<ActivityPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

@@ -1,0 +1,42 @@
+# Run the production image on this machine, with its own PostgreSQL, and nothing else needed:
+#   copy .env.example to .env and set ENCRYPTION_KEY, then
+#   docker compose up --build                       -> http://localhost:8000
+#   docker compose run --rm app python -m app.cli create-admin
+# Development (live reload) is different: docs/RUN_LOCALLY.md.
+name: dev-gmail
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gmail
+      POSTGRES_USER: gmail
+      POSTGRES_PASSWORD: gmail-local-only
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gmail -d gmail"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    image: dev-gmail:local
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://gmail:gmail-local-only@db:5432/gmail
+      APP_HOST: 0.0.0.0
+      PORT: "8000"
+      # Plain http://localhost: no Secure cookies.
+      SESSION_COOKIE_SECURE: "false"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:
+  data:

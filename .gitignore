@@ -1,0 +1,35 @@
+# Settings and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Real mail: the archive, downloads, backups. Never commit.
+data/
+backups/
+*.eml
+*.mbox
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+frontend/dist/
+coverage/
+*.tsbuildinfo
+
+# Logs, OS, editors
+*.log
+logs/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

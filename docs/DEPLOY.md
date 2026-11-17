@@ -1,0 +1,33 @@
+# Deploying
+
+dev-gmail is one Docker image; any host that runs it, with a PostgreSQL and HTTPS in front, can
+host it. What it needs from that host:
+
+| Need | Details |
+|---|---|
+| Image | `docker build .` from this repository (only committed files) |
+| Port | Listens on `APP_HOST:PORT` (image default `0.0.0.0:8000`). With host networking, set both, e.g. `127.0.0.1` and the host's port |
+| Health | `GET /api/health` answers 200 once the database is reachable; allow about a minute for migrations at start |
+| Database | `DATABASE_URL=postgresql://user:password@host:5432/name`, a login that owns its own database. Migrations run when the container starts |
+| Persistent files | `/data` (`DATA_DIR`): the email archive. Must survive deploys and be backed up |
+| Settings | Everything in `.env.example`; in production `APP_ENV=production` (set by the image), `ENCRYPTION_KEY`, `TRUSTED_PROXIES=127.0.0.1,::1` behind a local proxy; from phase 2 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| HTTPS | Required in production: cookies are Secure, and Google only redirects to HTTPS (or localhost) |
+| Memory | About 150 MB; a 256 MB limit is enough (D-003) |
+| Uploads | None; requests are small |
+
+`ENCRYPTION_KEY` must stay the same for the life of the database: keep a copy with the other
+production settings. Changing it makes the stored authenticator secret and Gmail token
+unreadable (then `reset-totp` and connect Gmail again).
+
+## The owner's server
+
+On the owner's DigitalOcean droplet it is deployed by their separate deployment repository as
+the site `gmail` at https://gmail.mattclout.dev. The steps, run from that repository:
+`env-push gmail`, `db-create gmail`, `deploy gmail`, then
+`exec gmail 'python -m app.cli create-admin'`. That repository's guides cover the rest.
+
+## After the first deploy
+
+1. Sign in and set up the authenticator.
+2. Check the audit log shows your real address, not 127.0.0.1 (`TRUSTED_PROXIES` is right).
+3. Google setup (docs/GOOGLE_SETUP.md) before phase 2's **Connect Gmail**.

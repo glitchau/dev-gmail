@@ -1,0 +1,85 @@
+# Decisions
+
+Append-only: a changed decision gets a new entry that supersedes the old one, which stays. Each
+entry: Date, Context, Options considered, Decision, Consequences.
+
+## D-001: A standalone project, deployed by web-infra as the site `gmail`
+- Date: 2026-11-17
+- Context: the owner runs every website on one DigitalOcean droplet from the `web-infra`
+  repository, and every project must build, test and run without it (web-infra
+  `docs/PROJECT_CONTRACT.md`).
+- Decision: this repository owns its Dockerfile, `.dockerignore`, `.env.example`, `compose.yaml`,
+  checks and CI. It never refers to web-infra in code, build or configuration. On the server it
+  is the web-infra site `gmail` at https://gmail.mattclout.dev (HTTPS from the server's nginx).
+- Consequences: deployment details live in web-infra (`sites/gmail/site.conf`,
+  `secrets/gmail.env`); docs/DEPLOY.md only describes what this app needs from a host.
+
+## D-002: Gmail API with OAuth, `gmail.modify` permission
+- Date: 2026-11-17
+- Context: the app must read, label, bin and archive the owner's mail.
+- Options considered: Gmail API + OAuth; IMAP with an app password (simpler, but weaker search,
+  no labels API, and the password gives full access).
+- Decision: Gmail API through the owner's own Google Cloud project, OAuth web-server flow with
+  offline access, scope `https://www.googleapis.com/auth/gmail.modify` only (read, label, move to
+  Bin; it cannot delete permanently). The OAuth app is set to "In production" (unverified) so the
+  sign-in does not expire every 7 days as it does in "Testing". The refresh token is stored
+  encrypted with `ENCRYPTION_KEY`.
+- Consequences: a one-off Google Cloud setup (docs/GOOGLE_SETUP.md); Google shows an
+  "unverified app" warning on the owner's own consent screen.
+
+## D-003: FastAPI + React, one image and one process
+- Date: 2026-11-17
+- Context: the droplet has about 1 GB of memory, with roughly 385 MB free on 2026-11-17. The
+  owner's other apps use FastAPI + React.
+- Options considered: FastAPI + React (one image) or Next.js full-stack; one process or separate
+  API and scheduler containers.
+- Decision: Python 3.12, FastAPI, SQLAlchemy 2, PostgreSQL (the server's own, its database `gmail`),
+  Alembic; React + TypeScript + Vite + Tailwind. One image serves the API and the built app; the
+  rule scheduler will run inside the same process (one worker), capped at 256 MB.
+- Consequences: one container, one port. If the scheduler needs more room it moves to a second
+  container (a new decision).
+
+## D-004: Deleting means moving to Gmail's Bin
+- Date: 2026-11-17
+- Decision: every delete (button or rule) moves mail to the Bin; Gmail removes it for good after
+  30 days. The app never deletes permanently, which `gmail.modify` also cannot do.
+- Consequences: mistakes can be undone in Gmail for 30 days.
+
+## D-005: One admin account with password and authenticator code
+- Date: 2026-11-17
+- Context: the site can act on the owner's mailbox and is on the internet.
+- Options considered: password only; password + TOTP; Google sign-in.
+- Decision: one admin account, created only with `python -m app.cli create-admin` (no sign-up,
+  no default password). Sign-in is password (Argon2id, at least 12 characters) then a 6-digit
+  authenticator code (TOTP), set up on the first sign-in; each code works once. Five failures
+  from one address lock that username for 15 minutes. Sessions are random tokens in an
+  HttpOnly, SameSite=Strict, Secure cookie, stored hashed; writes need a CSRF header. Lost
+  authenticator: `reset-totp` on the server.
+- Consequences: recovering access needs the server (by design).
+
+## D-006: Rules: conditions, Gmail search and optional local AI; preview, then scheduled
+- Date: 2026-11-17
+- Decision: a rule matches with any of: conditions (sender or domain, subject or body words,
+  Gmail category or label, age, size, attachments), a raw Gmail search query, or a category from
+  an optional local AI model (Ollama on the owner's GPU PC over Tailscale, off by default). Its
+  action is Bin, archive (D-007) or label. A new or changed rule shows a preview (what it would
+  touch) and runs on its schedule only once approved; every run is logged with what it touched.
+  Starred and Important mail is left alone unless a rule says otherwise.
+- Consequences: mail content goes nowhere but Google, this server and (if AI is on) the owner's PC.
+
+## D-007: Archive to the server's disk, three modes, incremental off-server copy
+- Date: 2026-11-17
+- Decision: archiving saves the original message (`.eml`) and its attachments under
+  `DATA_DIR/archive/`, checks the saved copy, then does what the chosen mode says: move the Gmail
+  copy to the Bin (default), leave it, or add a Gmail label. Archived mail is browsed by date,
+  sender and label, with simple search on sender and subject (no body search). Archive files are
+  written once and never changed, so they can be copied off the server incrementally instead of
+  being in every nightly full backup.
+- Consequences: web-infra needs a way to leave the archive out of its nightly tarball and copy
+  new files off the server (phase 4, a change to web-infra).
+
+## D-008: Dark-first theme with an indigo accent
+- Date: 2026-11-17
+- Decision: dark by default, light and "system" by choice (saved in the browser); slate neutrals,
+  an indigo/violet accent, the Inter font bundled with the app (no CDN), a sidebar layout.
+  Components use the semantic colour tokens in `frontend/src/index.css` only.
