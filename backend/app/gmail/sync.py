@@ -76,19 +76,24 @@ def _fetch(
 
 
 def full_sync(db: Session, account: GmailAccount, client: GmailClient) -> None:
+    """Every message. Until a first full sync has finished (no historyId yet), it resumes: emails
+    already stored by an earlier, interrupted attempt are not fetched again (D-015). A requested
+    re-sync of a finished mailbox fetches everything, to refresh every label."""
+    resuming = account.history_id is None
     profile = client.profile()
     start_history = str(profile["historyId"])
     ids = list(client.list_ids())
-    account.sync_total = len(ids)
-    account.sync_done = 0
-    db.commit()
     attachment_ids = set(client.list_ids("has:attachment"))
     present = set(ids)
     known = set(db.scalars(select(Message.gmail_id)))
     stale = list(known - present)
     for start in range(0, len(stale), 1000):
         db.execute(delete(Message).where(Message.gmail_id.in_(stale[start : start + 1000])))
-    _fetch(db, account, client, ids, attachment_ids)
+    to_fetch = [i for i in ids if i not in known] if resuming else ids
+    account.sync_total = len(ids)
+    account.sync_done = len(ids) - len(to_fetch)
+    db.commit()
+    _fetch(db, account, client, to_fetch, attachment_ids)
     account.history_id = start_history
     account.last_full_sync_at = datetime.now(UTC)
 

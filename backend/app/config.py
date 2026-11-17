@@ -51,8 +51,11 @@ class Settings(BaseSettings):
     # Automatic incremental sync (D-010); off in the tests.
     sync_interval_hours: int = 24
     scheduler_enabled: bool = True
-    # Gmail requests in flight at once during a sync (Gmail allows about 50 metadata reads/s).
-    gmail_concurrency: int = 8
+    # Gmail requests in flight at once during a sync.
+    gmail_concurrency: int = 4
+    # Gmail quota units spent per second at most (D-015). Gmail allows 15,000 a minute per user
+    # (250/s); 150 leaves room for the rules and the site. Reading one email's metadata costs 5.
+    gmail_units_per_second: float = 150
 
     @property
     def gmail_configured(self) -> bool:

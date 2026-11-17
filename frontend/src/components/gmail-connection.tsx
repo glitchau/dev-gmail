@@ -49,7 +49,7 @@ export function SyncProgress({ status }: { status: GmailStatus }) {
     return (
       <p className="flex items-start gap-2 text-sm text-danger" role="alert">
         <CircleAlert className="mt-0.5 size-4 shrink-0" />
-        Last sync failed: {sync.error}
+        Last sync failed: {sync.error} Sync now carries on where it stopped.
       </p>
     );
   }

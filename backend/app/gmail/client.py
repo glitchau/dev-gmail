@@ -2,19 +2,47 @@
 
 What it can change: move to the Bin (`trash`), labels and read/unread (`batch_modify`), and
 create labels. There is deliberately no permanent delete (D-004).
+
+Gmail limits each user to 15,000 "quota units" a minute, and each call has a cost (reading one
+message's metadata is 5). Every call first takes its cost from one budget shared by all threads
+(`QuotaBudget`, GMAIL_UNITS_PER_SECOND), so a sync runs as fast as Gmail allows and no faster;
+if Gmail still says slow down, the call waits (Retry-After, or growing pauses) and tries again
+(D-015).
 """
 
+import random
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import httpx
 
+from app.config import get_settings
 from app.gmail import oauth
 
 BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 METADATA_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe"]
 RETRY_STATUSES = {429, 500, 502, 503, 504}
+RATE_LIMIT_REASONS = (
+    "rateLimitExceeded",
+    "userRateLimitExceeded",
+    "quotaExceeded",
+    "Quota exceeded",
+)
+ATTEMPTS = 8
+MAX_WAIT = 60.0
+
+# Quota units per call (Gmail API usage limits).
+COST = {
+    "profile": 1,
+    "list": 5,
+    "get": 5,
+    "history": 2,
+    "labels": 1,
+    "create_label": 5,
+    "batch_modify": 50,
+    "trash": 5,
+}
 
 
 class GmailApiError(Exception):
@@ -27,10 +55,84 @@ class HistoryExpired(Exception):
     """The stored historyId is too old: a full sync is needed."""
 
 
+class QuotaBudget:
+    """A token bucket of Gmail quota units, shared by every thread (one mailbox per app).
+
+    take(units) returns at once while there is budget, otherwise waits just long enough.
+    """
+
+    def __init__(
+        self,
+        units_per_second: float,
+        burst: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.rate = units_per_second
+        self.capacity = burst if burst is not None else units_per_second * 2
+        self._tokens = self.capacity
+        self._clock = clock
+        self._sleep = sleep
+        self._last = clock()
+        self._lock = threading.Lock()
+
+    def take(self, units: float) -> float:
+        """Spend `units`; returns how long it waited."""
+        with self._lock:
+            now = self._clock()
+            self._tokens = min(self.capacity, self._tokens + (now - self._last) * self.rate)
+            self._last = now
+            self._tokens -= units  # reserve now, so threads queue up in order
+            wait = 0.0 if self._tokens >= 0 else -self._tokens / self.rate
+        if wait:
+            self._sleep(wait)
+        return wait
+
+    def pause(self, seconds: float) -> None:
+        """Gmail said slow down: hold every thread back for `seconds`."""
+        with self._lock:
+            self._tokens = min(self._tokens, 0) - seconds * self.rate
+
+
+_budget: QuotaBudget | None = None
+_budget_lock = threading.Lock()
+
+
+def budget() -> QuotaBudget:
+    """The process-wide budget (created on first use from GMAIL_UNITS_PER_SECOND)."""
+    global _budget
+    with _budget_lock:
+        if _budget is None:
+            _budget = QuotaBudget(get_settings().gmail_units_per_second)
+        return _budget
+
+
+def is_rate_limited(response: httpx.Response) -> bool:
+    if response.status_code == 429:
+        return True
+    return response.status_code == 403 and any(r in response.text for r in RATE_LIMIT_REASONS)
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    value = response.headers.get("retry-after", "")
+    try:
+        return min(float(value), MAX_WAIT) if value else None
+    except ValueError:
+        return None
+
+
 class GmailClient:
-    def __init__(self, refresh_token: str, http: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        refresh_token: str,
+        http: httpx.Client | None = None,
+        quota: QuotaBudget | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self._refresh_token = refresh_token
         self._http = http or httpx.Client(timeout=httpx.Timeout(30.0))
+        self._quota = quota
+        self._sleep = sleep
         self._token: str | None = None
         self._expires = 0.0
         self._lock = threading.Lock()
@@ -43,36 +145,56 @@ class GmailClient:
             return self._token
 
     def _request(
-        self, method: str, path: str, params: dict | None = None, json: dict | None = None
+        self,
+        method: str,
+        path: str,
+        cost: int,
+        params: dict | None = None,
+        json: dict | None = None,
     ) -> dict:
+        quota = self._quota or budget()
         refreshed = False
-        for attempt in range(6):
+        for attempt in range(ATTEMPTS):
+            quota.take(cost)
             headers = {"Authorization": f"Bearer {self._access_token()}"}
             try:
                 response = self._http.request(
                     method, BASE + path, params=params, json=json, headers=headers
                 )
             except httpx.HTTPError as exc:
-                if attempt == 5:
+                if attempt == ATTEMPTS - 1:
                     raise GmailApiError(0, f"Could not reach Gmail: {exc}") from exc
-                time.sleep(2**attempt)
+                self._sleep(min(2**attempt, MAX_WAIT))
                 continue
             if response.status_code == 401 and not refreshed:
                 self._access_token(force=True)
                 refreshed = True
                 continue
-            rate_limited = response.status_code == 403 and "rateLimitExceeded" in response.text
-            if (response.status_code in RETRY_STATUSES or rate_limited) and attempt < 5:
-                time.sleep(min(2**attempt, 30))
+            if is_rate_limited(response):
+                if attempt == ATTEMPTS - 1:
+                    raise GmailApiError(
+                        response.status_code,
+                        "Gmail kept asking to slow down; Sync now carries on where it stopped. "
+                        f"({_message(response)})",
+                    )
+                # A per-minute quota: wait what Gmail asks, or 2, 4, 8... up to 60 s, plus jitter,
+                # and hold the other threads back too.
+                wait = _retry_after(response) or min(2 ** (attempt + 1), MAX_WAIT)
+                wait += random.uniform(0, 1)  # noqa: S311 - jitter, not security
+                quota.pause(wait)
+                self._sleep(wait)
+                continue
+            if response.status_code in RETRY_STATUSES and attempt < ATTEMPTS - 1:
+                self._sleep(min(2**attempt, MAX_WAIT))
                 continue
             if response.status_code >= 400:
                 raise GmailApiError(response.status_code, _message(response))
             return response.json() if response.content else {}
-        raise GmailApiError(429, "Gmail kept asking to slow down.")
+        raise GmailApiError(429, "Gmail kept asking to slow down; try again in a few minutes.")
 
     def profile(self) -> dict:
         """{emailAddress, messagesTotal, threadsTotal, historyId}."""
-        return self._request("GET", "/profile")
+        return self._request("GET", "/profile", COST["profile"])
 
     def list_ids(self, query: str | None = None) -> Iterator[str]:
         """Every message id (newest first), without Spam and Bin."""
@@ -80,7 +202,7 @@ class GmailClient:
         if query:
             params["q"] = query
         while True:
-            page = self._request("GET", "/messages", params)
+            page = self._request("GET", "/messages", COST["list"], params)
             for item in page.get("messages", []):
                 yield item["id"]
             token = page.get("nextPageToken")
@@ -94,6 +216,7 @@ class GmailClient:
             return self._request(
                 "GET",
                 f"/messages/{message_id}",
+                COST["get"],
                 {"format": "metadata", "metadataHeaders": METADATA_HEADERS},
             )
         except GmailApiError as exc:
@@ -106,7 +229,7 @@ class GmailClient:
         params: dict = {"startHistoryId": start_history_id, "maxResults": 500}
         while True:
             try:
-                page = self._request("GET", "/history", params)
+                page = self._request("GET", "/history", COST["history"], params)
             except GmailApiError as exc:
                 if exc.status == 404:
                     raise HistoryExpired from exc
@@ -119,12 +242,13 @@ class GmailClient:
 
     def labels(self) -> list[dict]:
         """Every label: [{id, name, type}]."""
-        return self._request("GET", "/labels").get("labels", [])
+        return self._request("GET", "/labels", COST["labels"]).get("labels", [])
 
     def create_label(self, name: str) -> dict:
         return self._request(
             "POST",
             "/labels",
+            COST["create_label"],
             json={
                 "name": name,
                 "labelListVisibility": "labelShow",
@@ -137,12 +261,13 @@ class GmailClient:
         self._request(
             "POST",
             "/messages/batchModify",
+            COST["batch_modify"],
             json={"ids": ids, "addLabelIds": add, "removeLabelIds": remove},
         )
 
     def trash(self, message_id: str) -> None:
         """Move one message to the Bin (Gmail deletes it for good after 30 days)."""
-        self._request("POST", f"/messages/{message_id}/trash")
+        self._request("POST", f"/messages/{message_id}/trash", COST["trash"])
 
 
 def _message(response: httpx.Response) -> str:
