@@ -1,5 +1,8 @@
 import {
   Archive,
+  Bookmark,
+  MailX,
+  Sparkles,
   ArchiveRestore,
   Download,
   KeyRound,
@@ -106,6 +109,30 @@ export function describe(event: ActivityEvent): {
         icon: Download,
         text: `${formatNumber(num(d.count))} archived emails downloaded as a zip`,
       };
+    case "categories.changed":
+      return {
+        icon: Sparkles,
+        text: `AI categories changed${d.recategorise ? " (everything is categorised again)" : ""}`,
+      };
+    case "categories.worker_key":
+      return { icon: Sparkles, text: "New key for the AI worker" };
+    case "categories.worker_key_revoked":
+      return { icon: Sparkles, text: "AI worker key removed" };
+    case "gmail.unsubscribe":
+      return {
+        icon: MailX,
+        text:
+          str(d.status) === "done"
+            ? `Unsubscribed from ${str(d.sender)}`
+            : str(d.status) === "failed"
+              ? `${str(d.sender)} refused the one-click unsubscribe`
+              : `Opened ${str(d.sender)}'s unsubscribe page`,
+        tone: str(d.status) === "failed" ? "danger" : undefined,
+      };
+    case "view.saved":
+      return { icon: Bookmark, text: `View "${str(d.name)}" saved` };
+    case "view.deleted":
+      return { icon: Bookmark, text: `View "${str(d.name)}" deleted` };
     case "gmail.connected":
       return { icon: Mail, text: `Gmail connected: ${str(d.email)}` };
     case "gmail.disconnected":

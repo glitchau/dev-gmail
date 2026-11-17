@@ -229,3 +229,68 @@ entry: Date, Context, Options considered, Decision, Consequences.
   files it doesn't have yet. Files never change once written (D-017), so "not there yet" is
   enough. Done in the deployment repository after this phase is merged.
 - Consequences: until then, the archive is in the nightly backup as before.
+
+## D-021: AI categories: what the model sees, which model, and the list
+- Date: 2026-11-17
+- Context: phase 5 (D-006 planned optional categories from a local model). The owner chose:
+  the model also reads the start of the body; a starter list they can edit; `qwen2.5:7b`.
+- Decision: per email the model gets sender, subject, Gmail's snippet and the first 2,000
+  characters of the text (plain text, else HTML without tags; attachments skipped), read from
+  Gmail (`format=full`) only when the worker asks and never stored. The server keeps the
+  category (a key from the list, or `other`), the model's own confidence (0 to 1), the model
+  and the list's version (a hash of keys, names, hints and order) in `classifications`. The
+  starter list: job advert, newsletter, receipt or invoice, bill, notification, promotion,
+  travel, personal; edited in Settings (up to 20). A changed list has a new version and
+  everything is categorised again. New mail comes first, then the rest, newest first.
+  `qwen2.5:7b` answers through Ollama's JSON schema output, at temperature 0.
+- Consequences: the confidence is the model's own estimate, not a measured rate (it said 0.90
+  for all three test emails); rules use a floor and a preview. About 0.2 s an email on the
+  owner's RTX 3060 Ti once the model is loaded.
+
+## D-022: The worker on the owner's PC pulls work over HTTPS
+- Date: 2026-11-17
+- Context: the owner chose a worker that pulls (as the investment tracker's does) over a
+  service the server calls (as roll-stats' reading service is).
+- Decision: `python -m app.worker` (in this repository, run on the PC from `backend\.venv`)
+  asks `POST /api/worker/claim` for up to 25 emails, asks Ollama on 127.0.0.1, and sends
+  `POST /api/worker/results`. It authenticates with a bearer key made in Settings (`mtw_...`,
+  shown once, stored as a SHA-256 hash, one at a time; a new key revokes the old). Claimed
+  emails are leased for 10 minutes so two requests never get the same ones. Answers for an old
+  list version are refused (409). The PC opens no port and needs no Tailscale; when it is off,
+  emails wait. `scripts\worker.ps1 install` registers a Windows task that starts it at sign-in
+  and restarts it if it stops. Settings in `.env.worker` (git-ignored).
+- Consequences: mail text reaches the PC over the site's own HTTPS, the same path as the
+  browser; D-006's "mail goes only to Google, the server and the owner's PC" holds.
+
+## D-023: Rules can match an AI category, above a confidence floor
+- Date: 2026-11-17
+- Context: the owner wanted categories usable by rules straight away, with a floor.
+- Decision: `conditions.ai_category` (a key) and `ai_min_confidence` (0.5 to 1, default 0.8).
+  Gmail's search can't know categories, so the engine lists the Gmail search's matches and
+  keeps those the model put in that category, at least that sure, from the current list;
+  emails not categorised yet never match. A category alone counts as a condition. Both fields
+  are left out of a rule's hash unless a category is set, so rules approved earlier keep their
+  approval. Changing the category list changes which emails match but not the rule's hash: the
+  preview always shows the current matches.
+
+## D-024: Unsubscribe helper: one-click from the server where offered
+- Date: 2026-11-17
+- Context: the owner wanted unsubscribing done for them where possible, and to see senders who
+  keep sending.
+- Decision: Unsubscribe re-reads the sender's newest email's headers. With
+  `List-Unsubscribe-Post: List-Unsubscribe=One-Click` and an https link (RFC 8058), the server
+  makes that one POST (body `List-Unsubscribe=One-Click`, no cookies, no redirects, 10 s), only
+  on port 443, only if every address the host resolves to is public, connecting to the checked
+  address. Otherwise, or if the sender refuses, the browser opens their link (or mailto). Each
+  sender's last attempt is kept in `unsubscribes`; mail received more than two days later
+  shows as "still sending", with Make a rule. Logged as `gmail.unsubscribe`.
+- Consequences: the one exception to "the server talks only to Google": a POST with no mail
+  content, to an address the sender published for exactly this.
+
+## D-025: Saved views and keyboard shortcuts
+- Date: 2026-11-17
+- Decision: named saved views (`saved_views`, up to 50) of the Archive picker's Gmail search
+  and of the archive browser's filters, as chips that reopen them. Shortcuts across the app:
+  `g` then h / a / r / e / c / s for Overview, Analysis, Rules, Archive (e, as in Gmail),
+  Activity, Settings; `/` to the page's search; `j`/`k` and Enter in the archive list; `?`
+  lists them. They are ignored while typing in a field.

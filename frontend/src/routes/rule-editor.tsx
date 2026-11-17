@@ -150,7 +150,7 @@ function RuleForm({
               />
             </Field>
           </div>
-          <ConditionFields value={def} onChange={(next) => setDef((d) => ({ ...d, ...next }))} />
+          <ConditionFields ai value={def} onChange={(next) => setDef((d) => ({ ...d, ...next }))} />
         </CardContent>
       </Card>
 
@@ -600,13 +600,18 @@ export function RuleEditorPage() {
   if (isNew && (!params.has("template") || templates.data)) {
     const template = templates.data?.find((t) => t.id === params.get("template"));
     const sender = params.get("sender");
+    const ai = params.get("ai");
     const initial = structuredClone(template?.definition ?? emptyDefinition());
     if (sender) initial.conditions.senders = [sender];
+    if (ai) initial.conditions.ai_category = ai;
     body = (
       <RuleForm
         key={params.toString()}
         initial={initial}
-        initialName={template?.name ?? (sender ? `Mail from ${sender}` : "")}
+        initialName={
+          template?.name ??
+          (sender ? `Mail from ${sender}` : ai ? `AI category: ${params.get("ai_name") ?? ai}` : "")
+        }
       />
     );
   } else if (rule.data) {

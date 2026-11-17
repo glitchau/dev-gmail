@@ -1,20 +1,22 @@
-"""The analysis (from synced metadata only) and the one action of phase 2: bin a sender's mail."""
+"""The analysis (from synced metadata only), binning a sender's mail, and unsubscribing."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import Integer, case, delete, extract, func, select
 from sqlalchemy.orm import Session
 
+from app import unsubscribe
 from app.config import get_settings
 from app.db import get_db
 from app.gmail import sync
 from app.gmail.client import GmailApiError
 from app.gmail.parse import unsubscribe_link
-from app.models import AuthSession, GmailAccount, Message
+from app.models import AuthSession, GmailAccount, Message, Unsubscribe
 from app.security.sessions import audit, require_admin
 
 router = APIRouter(tags=["analysis"])
@@ -49,6 +51,10 @@ class SenderRow(BaseModel):
     last_received: datetime
     last_read: datetime | None
     unsubscribe_url: str | None
+    # Unsubscribing (D-024): done | failed | opened, when, and emails since (after 2 days).
+    unsubscribe_status: str | None = None
+    unsubscribed_at: datetime | None = None
+    sent_since: int = 0
 
 
 class LargeRow(BaseModel):
@@ -157,7 +163,7 @@ def _sender_rows(
         query = query.having(func.max(Message.list_unsubscribe).is_not(None))
     order = {"count": count, "bytes": size, "unread": unread}[sort]
     query = query.order_by(order.desc(), key).limit(limit)
-    return [
+    rows = [
         SenderRow(
             key=k,
             name=name or "",
@@ -171,6 +177,35 @@ def _sender_rows(
         )
         for k, name, n, b, u, last, last_read, unsub in db.execute(query).all()
     ]
+    if group == "sender":
+        _add_unsubscribes(db, rows)
+    return rows
+
+
+GRACE = timedelta(days=2)  # senders may take a couple of days to stop (RFC 8058 asks for 2)
+
+
+def _add_unsubscribes(db: Session, rows: list[SenderRow]) -> None:
+    done = {
+        u.from_email: u
+        for u in db.scalars(
+            select(Unsubscribe).where(Unsubscribe.from_email.in_([r.key for r in rows]))
+        )
+    }
+    for row in rows:
+        u = done.get(row.key)
+        if u is None:
+            continue
+        row.unsubscribe_status = u.status
+        row.unsubscribed_at = u.created_at
+        row.sent_since = (
+            db.scalar(
+                select(func.count()).where(
+                    Message.from_email == row.key, Message.received_at > u.created_at + GRACE
+                )
+            )
+            or 0
+        )
 
 
 @router.get("/analysis/senders", response_model=list[SenderRow])
@@ -279,3 +314,81 @@ def bin_sender(body: BinIn, request: Request, session: Admin, db: Db) -> BinOut:
     )
     db.commit()
     return BinOut(binned=len(done), bytes=freed, failed=len(results) - len(done))
+
+
+class UnsubscribeIn(BaseModel):
+    from_email: str = Field(min_length=3, max_length=320)
+
+
+class UnsubscribeOut(BaseModel):
+    method: Literal["one_click", "link", "mailto"]
+    status: Literal["done", "failed", "opened"]
+    # For link and mailto: what the browser should open.
+    url: str | None = None
+    detail: str = ""
+
+
+@router.post("/actions/unsubscribe", response_model=UnsubscribeOut)
+def unsubscribe_sender(
+    body: UnsubscribeIn, request: Request, session: Admin, db: Db
+) -> UnsubscribeOut:
+    """Unsubscribe from a sender (D-024): one-click from the server if they offer it (RFC
+    8058), else their link for the owner's browser. Either way it is remembered."""
+    account = db.scalar(select(GmailAccount))
+    if account is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Connect Gmail first.")
+    address = body.from_email.strip().lower()
+    newest = db.scalar(
+        select(Message.gmail_id)
+        .where(Message.from_email == address, Message.list_unsubscribe.is_not(None))
+        .order_by(Message.received_at.desc())
+        .limit(1)
+    )
+    if newest is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No email from them offers unsubscribing.")
+    message = sync.make_client(account).get_metadata(newest) or {}
+    headers = unsubscribe.headers_of(message)
+    target = unsubscribe.one_click_url(headers)
+    if target:
+        try:
+            code = unsubscribe.post_one_click(target)
+            ok = 200 <= code < 300
+            out = UnsubscribeOut(
+                method="one_click",
+                status="done" if ok else "failed",
+                detail="" if ok else f"The sender answered {code}. Try their link instead.",
+            )
+        except (unsubscribe.NotAllowed, httpx.HTTPError) as exc:
+            out = UnsubscribeOut(
+                method="one_click", status="failed", detail=f"{exc} Try their link instead."[:300]
+            )
+        if out.status == "failed":
+            link = unsubscribe_link(headers.get("list-unsubscribe"))
+            out.url = link
+    else:
+        link = unsubscribe_link(headers.get("list-unsubscribe"))
+        if not link:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Their unsubscribe link has gone.")
+        out = UnsubscribeOut(
+            method="mailto" if link.lower().startswith("mailto:") else "link",
+            status="opened",
+            url=link,
+        )
+    row = db.scalar(select(Unsubscribe).where(Unsubscribe.from_email == address))
+    if row is None:
+        row = Unsubscribe(from_email=address)
+        db.add(row)
+    if not (row.status == "done" and out.status != "done"):
+        row.method, row.status, row.detail = out.method, out.status, out.detail
+        row.created_at = datetime.now(UTC)
+    audit(
+        db,
+        "gmail.unsubscribe",
+        request,
+        session.user.username,
+        sender=address,
+        method=out.method,
+        status=out.status,
+    )
+    db.commit()
+    return out

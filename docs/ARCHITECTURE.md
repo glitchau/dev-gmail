@@ -13,13 +13,18 @@ their reasons are in [DECISIONS.md](DECISIONS.md); the order of work in [ROADMAP
                                      gmail: connect, sync, actions   ── REST  ──▶  gmail.googleapis.com
                                      rules: preview, run, log           (gmail.modify)
                                      archive: save, verify, browse
-                                   scheduler (phase 3, same process)
+                                     categories, unsubscribe, views  ── one-click POST ──▶ a sender's
+                                   scheduler (same process)                   (on request)  https link
                                    static files: the built React app
                                         │                    │
                                         ▼                    ▼
-                                   PostgreSQL           DATA_DIR/archive/      ── optional ──▶ Ollama on
-                                   (metadata, rules,    (.eml + attachments)     (phase 5)     the GPU PC
-                                    runs, audit)                                              (Tailscale)
+                                   PostgreSQL           DATA_DIR/archive/
+                                   (metadata, rules,    (.eml files)
+                                    runs, categories,
+                                    audit)
+                                        ▲
+ Owner's GPU PC: worker ── HTTPS, worker key: /api/worker/claim, /results ──┘
+   (python -m app.worker) ──▶ Ollama 127.0.0.1:11434 (qwen2.5:7b)
 ```
 
 In production nginx on the server terminates HTTPS and forwards to the app on
@@ -97,7 +102,9 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | `archive_jobs` | Archiving picked by hand: the ids, the mode, progress, failures (phase 4) |
 | `archived_messages` | Each archived email: its file, SHA-256, size, sender, To/Cc, subject, date, labels (ids and names), where its text and HTML bodies are, what was done to the Gmail copy, any restore (phase 4) |
 | `archived_attachments` | Each attachment inside an archived `.eml`: name, type, Content-ID, encoding, byte offsets, size (phase 4) |
-| Planned: `classifications` | Optional local-AI categories per message (phase 5) |
+| `categories`, `classifications` | The AI category list; per message the category, confidence, model and list version, never its text (phase 5) |
+| `worker_tokens` | The PC worker's key (hashed), when it last asked and with which model (phase 5) |
+| `unsubscribes`, `saved_views` | Each sender unsubscribed from (how, when, result); saved searches and archive filters (phase 5) |
 
 ## Rules (phase 3, D-006, D-013, D-014)
 
@@ -166,6 +173,28 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   if it is still in Gmail.
 - **Off the server** (D-020): the archive folder only ever gains files, so the deployment's
   nightly copy only needs the ones it doesn't have.
+
+## AI categories, unsubscribe, views (phase 5, D-021 to D-025)
+
+| Part | Where |
+|---|---|
+| The list, its version, the worker's queue and leases, storing answers, matching for rules | `app/categories/service.py` |
+| The start of an email's text from Gmail's `format=full` payload | `app/categories/text.py` |
+| API: list, worker key, status, `/analysis/categories`; `/worker/claim`, `/worker/results` | `app/api/categories.py` |
+| The worker (runs on the owner's PC; no database, no `app.config`) | `app/worker/__main__.py`, `scripts/worker.ps1` |
+| One-click unsubscribe (RFC 8058) and its safety checks | `app/unsubscribe.py`, `/actions/unsubscribe` in `app/api/analysis.py` |
+| Saved views | `app/api/views.py` |
+| Keyboard shortcuts | `frontend/src/lib/shortcuts.tsx` |
+
+- **Claim:** messages without a classification from the current list version, newest first,
+  not leased (10 minutes, in this process's memory), up to 25; for each, `messages.get
+  format=full` gives the snippet and the payload, of which the first 2,000 characters of text
+  go to the worker. Nothing of it is written anywhere.
+- **Results:** refused with 409 if the list changed since the claim; categories not in the list
+  become `other`; upserted into `classifications`.
+- **Rules:** `engine._still_to_do` keeps the Gmail search's matches the model put in the rule's
+  category at or above its floor (D-023).
+- The guide for the PC is [AI_CATEGORIES.md](AI_CATEGORIES.md).
 
 ## Settings
 

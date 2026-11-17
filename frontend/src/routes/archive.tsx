@@ -13,6 +13,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { selectClass } from "@/components/condition-fields";
+import { SavedViews } from "@/components/saved-views";
 import {
   Badge,
   Button,
@@ -121,6 +122,7 @@ function Filters({
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           aria-label="Search sender and subject"
+          data-shortcut="search"
           placeholder="Search sender and subject"
           className="pl-9"
           value={value.q}
@@ -223,6 +225,16 @@ export function ArchivePage() {
           }}
           labels={labels.data ?? []}
         />
+        <div className="px-4 pb-3">
+          <SavedViews
+            kind="archive"
+            current={filters}
+            onOpen={(params) => {
+              setFilters({ ...NO_FILTERS, ...params } as ArchiveFilters);
+              setPage(1);
+            }}
+          />
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 text-sm">
           <span className="text-muted-foreground">
             {data ? `${formatNumber(data.total)} emails` : "…"}
@@ -267,7 +279,9 @@ export function ArchivePage() {
                 {data.items.map((row) => (
                   <tr
                     key={row.id}
-                    className="cursor-pointer border-b last:border-0 hover:bg-muted/40"
+                    data-row
+                    tabIndex={-1}
+                    className="cursor-pointer border-b last:border-0 outline-none hover:bg-muted/40 focus:bg-accent"
                     onClick={() => navigate(`/archive/${row.id}`)}
                   >
                     <td className="max-w-96 px-5 py-2.5">

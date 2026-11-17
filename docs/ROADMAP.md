@@ -71,8 +71,22 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 - [ ] Incremental off-server copy: this PC pulls new archive files nightly over Tailscale and
       the archive leaves the nightly tarball (D-020; a change in the deployment repository)
 
-## Phase 5: Local AI categories and polish (planned)
+## Phase 5: Local AI categories and polish (done, 2026-11-17)
 
-- Optional categories (job advert, newsletter, receipt...) from a local model on the GPU PC
-  (Ollama over Tailscale), as a rule condition; off when the PC is unreachable
-- Unsubscribe helper, saved views, keyboard shortcuts
+- [x] AI categories from `qwen2.5:7b` in Ollama on the owner's PC: a worker there pulls emails
+      over HTTPS with its own key (no port on the PC), sees sender, subject, snippet and the
+      start of the text (never stored); new mail first, then the whole mailbox (D-021, D-022;
+      `backend/tests/test_categories.py` `test_worker_needs_its_key`,
+      `test_claim_gives_newest_first_with_text_and_results_are_stored`,
+      `test_body_text_*`, `test_worker_batch_asks_ollama_and_sends_answers`)
+- [x] A starter list the owner edits in Settings; a changed list categorises again
+      (`test_a_changed_list_refuses_old_answers_and_starts_again`, frontend `phase5.test.tsx`)
+- [x] Rule condition "AI category" with a confidence floor; rules without it keep their
+      approval (D-023; `test_a_category_rule_matches_only_confident_answers`,
+      `test_rules_without_a_category_keep_their_hash`)
+- [x] Analysis by AI category (`test_analysis_by_category`)
+- [x] Unsubscribe helper: RFC 8058 one-click from the server, else the sender's page; remembered,
+      and "still sending" after two days with a rule to bin the rest (D-024;
+      `backend/tests/test_unsubscribe_views.py`)
+- [x] Saved views of Gmail searches and archive filters (D-025; `test_saved_views`)
+- [x] Keyboard shortcuts: `g` + letter, `/`, `j`/`k`, `?` (D-025; frontend `phase5.test.tsx`)

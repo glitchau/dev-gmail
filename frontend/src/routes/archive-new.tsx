@@ -13,6 +13,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { ConditionFields, Field, type ConditionValue } from "@/components/condition-fields";
 import { NeedsGmail } from "@/components/needs-gmail";
+import { SavedViews } from "@/components/saved-views";
 import {
   Badge,
   Button,
@@ -200,6 +201,7 @@ export function ArchiveNewPage() {
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   aria-label="Gmail search"
+                  data-shortcut="search"
                   placeholder="from:shop.example older_than:1y has:attachment"
                   className="pl-9 font-mono"
                   value={query}
@@ -211,6 +213,15 @@ export function ArchiveNewPage() {
                 Search Gmail
               </Button>
             </form>
+            <SavedViews
+              kind="search"
+              current={{ query }}
+              onOpen={(params) => {
+                const saved = params.query ?? "";
+                setQuery(saved);
+                if (saved) search.mutate({ query: saved });
+              }}
+            />
             <BuildSearch
               onUse={(q) => {
                 setQuery(q);

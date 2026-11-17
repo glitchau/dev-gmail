@@ -34,6 +34,20 @@ class Conditions(BaseModel):
     larger_than_mb: float | None = Field(None, gt=0, le=50)
     has_attachment: bool = False
     unread: bool | None = None
+    # The local model's category (D-023): matched by the engine, not by Gmail's search, and only
+    # when the model was at least this sure.
+    ai_category: str | None = Field(None, max_length=40)
+    ai_min_confidence: float = Field(0.8, ge=0.5, le=1.0)
+
+    @field_validator("ai_category")
+    @classmethod
+    def _category(cls, value: str | None) -> str | None:
+        value = (value or "").strip().lower()
+        if not value:
+            return None
+        if not re.match(r"^[a-z0-9][a-z0-9-]{0,39}$", value):
+            raise ValueError("not a category")
+        return value
 
     @field_validator("senders")
     @classmethod
@@ -89,7 +103,7 @@ class RuleDefinition(BaseModel):
             self.label_name = ""
         self.actions = actions
         self.extra_query = self.extra_query.strip()
-        if not condition_terms(self):
+        if not condition_terms(self) and not self.conditions.ai_category:
             raise ValueError("Add at least one condition, so the rule can't match everything")
         return self
 
@@ -167,6 +181,9 @@ def definition_hash(defn: RuleDefinition) -> str:
     data = defn.model_dump(mode="json")
     if "archive" not in defn.actions:
         data.pop("archive_mode")
+    if defn.conditions.ai_category is None:  # likewise for the AI category (phase 5)
+        data["conditions"].pop("ai_category")
+        data["conditions"].pop("ai_min_confidence")
     payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()
 

@@ -420,6 +420,8 @@ def test_existing_rules_keep_their_approval():
     )
     old = defn.model_dump(mode="json")
     old.pop("archive_mode")
+    old["conditions"].pop("ai_category")  # phase 5, likewise left out
+    old["conditions"].pop("ai_min_confidence")
     expected = hashlib.sha256(
         json.dumps(old, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

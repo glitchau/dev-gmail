@@ -7,9 +7,8 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Alembic, PostgreSQL; uv.
   Frontend: React 19 + TypeScript + Vite + Tailwind 4, TanStack Query, React Router, lucide icons.
   One Docker image serves both (D-003).
-- Status: phases 1 to 4 done (foundation; Gmail connect, sync, analysis; rules and
-  activity; the archive); phase 5 (local AI categories, polish) next. Phase 4's off-server copy
-  of the archive is a change in the deployment repository (D-020).
+- Status: phases 1 to 5 done (foundation; Gmail connect, sync, analysis; rules and
+  activity; the archive; AI categories and polish). Next work is whatever the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
 
@@ -17,7 +16,8 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
 
 1. Read this file, [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
 2. Then what the task needs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (sign-in, Gmail API
-   use, rules, archive, planned tables), [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md),
+   use, rules, archive, AI categories, tables), [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md),
+   [docs/AI_CATEGORIES.md](docs/AI_CATEGORIES.md) (the worker on the owner's PC),
    [docs/RUN_LOCALLY.md](docs/RUN_LOCALLY.md), [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Commands
@@ -43,7 +43,14 @@ All checks pass before a commit. Tests without a local database: start a throwaw
 ## Conventions
 
 - **Every protected route depends on `require_admin`** (`app/security/sessions.py`), which also
-  checks the CSRF header on writes. Only `/api/health` and the sign-in routes are public.
+  checks the CSRF header on writes. Only `/api/health` and the sign-in routes are public. The
+  exception is `/api/worker/*`, for the AI worker on the owner's PC: `require_worker`
+  (`app/api/categories.py`), a bearer key stored hashed; never the admin cookie (D-022).
+- **The worker (`app/worker/`) runs on the owner's PC, not the server**: it must not import
+  `app.config` or anything needing the database. Email text it receives is never stored; only
+  the category, confidence and model are (D-021).
+- **The server calls no one but Google**, except the RFC 8058 one-click unsubscribe POST, which
+  goes only through `app/unsubscribe.py` (https, public addresses, no redirects; D-024).
 - **Gmail:** scope `gmail.modify` only. Deleting is always `trash` (move to Bin), never
   `messages.delete` (D-004). Sync metadata, not bodies, unless a feature needs the body.
 - **Rules never act without a preview and approval** of their exact definition (D-006,

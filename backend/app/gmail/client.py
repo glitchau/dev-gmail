@@ -24,7 +24,7 @@ from app.gmail import oauth
 
 BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 UPLOAD_BASE = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
-METADATA_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe"]
+METADATA_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe", "List-Unsubscribe-Post"]
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 RATE_LIMIT_REASONS = (
     "rateLimitExceeded",
@@ -243,6 +243,21 @@ class GmailClient:
                 f"/messages/{message_id}",
                 COST["get"],
                 {"format": "metadata", "metadataHeaders": METADATA_HEADERS},
+            )
+        except GmailApiError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    def get_full(self, message_id: str) -> dict | None:
+        """The snippet and the parsed payload, bodies included but not attachments (for the AI
+        categories, D-021; never stored). None if it is gone."""
+        try:
+            return self._request(
+                "GET",
+                f"/messages/{message_id}",
+                COST["get"],
+                {"format": "full", "fields": "id,snippet,payload"},
             )
         except GmailApiError as exc:
             if exc.status == 404:

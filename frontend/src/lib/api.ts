@@ -114,6 +114,9 @@ export type SenderRow = {
   last_received: string;
   last_read: string | null;
   unsubscribe_url: string | null;
+  unsubscribe_status: "done" | "failed" | "opened" | null;
+  unsubscribed_at: string | null;
+  sent_since: number;
 };
 
 export type LargeRow = {
@@ -143,6 +146,8 @@ export type RuleConditions = {
   larger_than_mb: number | null;
   has_attachment: boolean;
   unread: boolean | null;
+  ai_category: string | null;
+  ai_min_confidence: number;
 };
 
 export type RuleDefinition = {
@@ -311,3 +316,33 @@ export type ArchivedDetail = ArchivedItem & {
 };
 
 export type RestoreResult = { how: "untrash" | "insert"; gmail_id: string };
+
+export type AiCategory = { key: string; name: string; hint: string };
+
+export type CategoryStatus = {
+  categories: AiCategory[];
+  version: string;
+  worker_connected: boolean;
+  worker_last_seen: string | null;
+  worker_model: string | null;
+  classified: number;
+  remaining: number;
+  messages: number;
+};
+
+export type CategoryBucket = { key: string; name: string; count: number; bytes: number };
+
+export type UnsubscribeResult = {
+  method: "one_click" | "link" | "mailto";
+  status: "done" | "failed" | "opened";
+  url: string | null;
+  detail: string;
+};
+
+export type ViewKind = "search" | "archive";
+export type SavedView = {
+  id: number;
+  kind: ViewKind;
+  name: string;
+  params: Record<string, string>;
+};
