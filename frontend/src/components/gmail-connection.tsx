@@ -1,0 +1,187 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, LoaderCircle, Mail, RefreshCw, Unplug } from "lucide-react";
+import { useState } from "react";
+
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui";
+import { Dialog } from "@/components/ui/dialog";
+import { api, ApiError, type GmailStatus } from "@/lib/api";
+import { useGmailStatus } from "@/lib/gmail";
+import { formatDateTime, formatNumber } from "@/lib/utils";
+
+function errorText(error: unknown): string {
+  return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+}
+
+export function SyncProgress({ status }: { status: GmailStatus }) {
+  const sync = status.sync;
+  if (!sync) return null;
+  if (sync.state === "running") {
+    const pct = sync.total ? Math.min(100, Math.round((sync.done / sync.total) * 100)) : null;
+    return (
+      <div className="flex flex-col gap-2" role="status">
+        <div className="flex items-center gap-2 text-sm">
+          <LoaderCircle className="size-4 animate-spin text-primary" />
+          {sync.kind === "full" ? "Reading your whole mailbox" : "Fetching what changed"}
+          {sync.total !== null && (
+            <span className="text-muted-foreground tabular-nums">
+              {formatNumber(sync.done)} of {formatNumber(sync.total)}
+            </span>
+          )}
+        </div>
+        <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full rounded-full bg-primary transition-[width]"
+            style={{ width: `${pct ?? 5}%` }}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (sync.state === "error") {
+    return (
+      <p className="flex items-start gap-2 text-sm text-danger" role="alert">
+        <CircleAlert className="mt-0.5 size-4 shrink-0" />
+        Last sync failed: {sync.error}
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-muted-foreground">
+      Last synced {formatDateTime(sync.last_sync_at)}; next automatically within{" "}
+      {status.sync_interval_hours} hours.
+    </p>
+  );
+}
+
+/** Settings › Gmail connection: connect, sync now, disconnect. */
+export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: string } | null }) {
+  const queryClient = useQueryClient();
+  const status = useGmailStatus();
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["gmail-status"] });
+  const connect = useMutation({
+    mutationFn: () => api.post<{ url: string }>("/gmail/oauth/start"),
+    onSuccess: ({ url }) => window.location.assign(url),
+  });
+  const syncNow = useMutation({
+    mutationFn: (full: boolean) => api.post("/gmail/sync", { full }),
+    onSettled: refresh,
+  });
+  const disconnect = useMutation({
+    mutationFn: () => api.post("/gmail/disconnect"),
+    onSuccess: () => {
+      setConfirmDisconnect(false);
+      void queryClient.invalidateQueries();
+    },
+  });
+
+  const data = status.data;
+  const running = data?.sync?.state === "running";
+  const error = connect.error ?? syncNow.error ?? disconnect.error;
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <CardTitle>Gmail connection</CardTitle>
+          {data?.connected ? <Badge tone="success">Connected</Badge> : <Badge>Not connected</Badge>}
+        </div>
+        <CardDescription>
+          Permission to read, label and move mail to the Bin; never permanent deletion. Only
+          metadata (sender, subject, date, size, labels) is stored for the analysis; the token is
+          encrypted on the server.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {notice && (
+          <p role="status" className={notice.ok ? "text-sm text-success" : "text-sm text-danger"}>
+            {notice.text}
+          </p>
+        )}
+        {status.isPending && <LoaderCircle className="size-5 animate-spin text-muted-foreground" />}
+        {data && !data.connected && !data.configured && (
+          <p className="text-sm text-muted-foreground">
+            Google isn&apos;t set up on this server yet: it needs <code>GOOGLE_CLIENT_ID</code> and{" "}
+            <code>GOOGLE_CLIENT_SECRET</code> (docs/GOOGLE_SETUP.md).
+          </p>
+        )}
+        {data && !data.connected && (
+          <div>
+            <Button
+              onClick={() => connect.mutate()}
+              disabled={!data.configured || connect.isPending}
+            >
+              {connect.isPending ? <LoaderCircle className="animate-spin" /> : <Mail />}
+              Connect Gmail
+            </Button>
+          </div>
+        )}
+        {data?.connected && (
+          <>
+            <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+              <dt className="text-muted-foreground">Account</dt>
+              <dd className="font-medium">{data.email}</dd>
+              <dt className="text-muted-foreground">Emails analysed</dt>
+              <dd className="tabular-nums">{formatNumber(data.messages)}</dd>
+              <dt className="text-muted-foreground">Connected</dt>
+              <dd>{formatDateTime(data.connected_at)}</dd>
+            </dl>
+            <SyncProgress status={data} />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => syncNow.mutate(false)} disabled={running}>
+                <RefreshCw />
+                Sync now
+              </Button>
+              <Button variant="ghost" onClick={() => syncNow.mutate(true)} disabled={running}>
+                Full re-sync
+              </Button>
+              <Button variant="ghost" onClick={() => setConfirmDisconnect(true)} disabled={running}>
+                <Unplug />
+                Disconnect
+              </Button>
+            </div>
+          </>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {errorText(error)}
+          </p>
+        )}
+      </CardContent>
+
+      <Dialog
+        open={confirmDisconnect}
+        onClose={() => setConfirmDisconnect(false)}
+        title="Disconnect Gmail?"
+      >
+        <p className="text-sm text-muted-foreground">
+          The app forgets its access token (and tells Google) and deletes the synced metadata. Your
+          mail in Gmail and anything archived on the server are not touched. You can connect again
+          at any time.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setConfirmDisconnect(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => disconnect.mutate()}
+            disabled={disconnect.isPending}
+          >
+            {disconnect.isPending && <LoaderCircle className="animate-spin" />}
+            Disconnect
+          </Button>
+        </div>
+      </Dialog>
+    </Card>
+  );
+}

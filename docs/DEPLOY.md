@@ -10,9 +10,10 @@ host it. What it needs from that host:
 | Health | `GET /api/health` answers 200 once the database is reachable; allow about a minute for migrations at start |
 | Database | `DATABASE_URL=postgresql://user:password@host:5432/name`, a login that owns its own database. Migrations run when the container starts |
 | Persistent files | `/data` (`DATA_DIR`): the email archive. Must survive deploys and be backed up |
-| Settings | Everything in `.env.example`; in production `APP_ENV=production` (set by the image), `ENCRYPTION_KEY`, `TRUSTED_PROXIES=127.0.0.1,::1` behind a local proxy; from phase 2 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Settings | Everything in `.env.example`; in production `APP_ENV=production` (set by the image), `ENCRYPTION_KEY`, `TRUSTED_PROXIES=127.0.0.1,::1` behind a local proxy; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_URL` (the HTTPS address Google redirects back to) |
 | HTTPS | Required in production: cookies are Secure, and Google only redirects to HTTPS (or localhost) |
-| Memory | About 150 MB; a 256 MB limit is enough (D-003) |
+| Memory | About 150 MB; a 256 MB limit is enough (D-003). The daily sync runs inside it |
+| Outbound | HTTPS to `accounts.google.com`, `oauth2.googleapis.com` and `gmail.googleapis.com` |
 | Uploads | None; requests are small |
 
 `ENCRYPTION_KEY` must stay the same for the life of the database: keep a copy with the other
@@ -30,4 +31,5 @@ the site `gmail` at https://gmail.mattclout.dev. The steps, run from that reposi
 
 1. Sign in and set up the authenticator.
 2. Check the audit log shows your real address, not 127.0.0.1 (`TRUSTED_PROXIES` is right).
-3. Google setup (docs/GOOGLE_SETUP.md) before phase 2's **Connect Gmail**.
+3. Google setup (docs/GOOGLE_SETUP.md), the three Google settings, a restart, then
+   **Settings › Gmail connection › Connect Gmail**.

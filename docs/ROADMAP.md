@@ -13,21 +13,30 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 - [x] Themed app shell: sign-in, overview, settings, the pages to come
 - [x] Docs: architecture, decisions, Google setup, running locally, deploying
 
-## Phase 2: Connect Gmail and analyse (next)
+## Phase 2: Connect Gmail and analyse (done, 2026-11-17)
 
-- Google OAuth (state + PKCE), encrypted refresh token, disconnect; Settings › Gmail connection
-- Sync: message metadata only (From, Subject, Date, size, labels, category, List-Unsubscribe,
-  attachments flag), first in full, then incrementally from the Gmail history
-- Analysis: top senders and domains (count, space, last opened), space by year and category,
-  largest emails and attachments, unsubscribe candidates
-- One-click actions from the lists: bin everything from a sender, make a rule
+- [x] Google OAuth (state + PKCE), encrypted refresh token, disconnect; Settings › Gmail
+      connection (tests: `backend/tests/test_gmail.py` `test_oauth_round_trip`,
+      `test_callback_*`, `test_status_and_disconnect`)
+- [x] Sync of metadata only, everything but Spam and Bin: full, then incremental from Gmail's
+      history, daily and on demand (D-010; `test_incremental_sync_applies_history`,
+      `test_expired_history_falls_back_to_a_full_sync`, `test_scheduler_starts_a_sync_when_due`)
+- [x] Analysis: senders and domains (count, space, unread share, last read), space by year and
+      category, largest emails, unsubscribe candidates (D-011; `test_senders_and_domains`,
+      `test_summary`, `test_largest`, `test_unsubscribe_candidates`)
+- [x] Bin everything from a sender, with preview and confirmation, starred kept (D-012;
+      `test_bin_sender_*`, frontend `analysis.test.tsx`)
+- [x] Fix: the authenticator QR code did not show (an SVG without its namespace;
+      `test_first_sign_in_sets_up_the_authenticator`)
+- "Make a rule" from a sender moves to phase 3, with the rules
 
-## Phase 3: Rules and activity (planned)
+## Phase 3: Rules and activity (next)
 
 - Rule editor: conditions, raw Gmail query, action (Bin, archive mode, label), schedule
 - Preview (dry run) and approval; scheduler inside the app; per-run cap on how much it touches
 - Activity: every run, archive, deletion and sign-in; space freed per rule over time
 - Example to ship as a template: "Job adverts older than 14 days → Bin"
+- "Make a rule" from a sender or domain in the analysis
 
 ## Phase 4: Archive (planned)
 

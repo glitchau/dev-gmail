@@ -1,5 +1,7 @@
 """Signing in with password + authenticator code (D-005)."""
 
+from urllib.parse import unquote
+
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
@@ -26,7 +28,9 @@ def enrol(client: TestClient) -> tuple[str, str]:
     """First sign-in: password, set up the authenticator. Returns (secret, csrf token)."""
     csrf = login(client).json()["csrf_token"]
     setup = client.get("/api/auth/totp/setup").json()
-    assert setup["qr_code"].startswith("data:image/svg+xml;base64,")
+    # A standalone SVG (with its namespace), or browsers show nothing.
+    qr = unquote(setup["qr_code"])
+    assert qr.startswith("data:image/svg+xml") and "xmlns='http://www.w3.org/2000/svg'" in qr
     code = pyotp.TOTP(setup["secret"]).now()
     done = client.post("/api/auth/totp", json={"code": code}, headers={"X-CSRF-Token": csrf})
     assert done.status_code == 200, done.text

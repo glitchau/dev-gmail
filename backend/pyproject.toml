@@ -14,12 +14,12 @@ dependencies = [
     "pyotp>=2.9",
     "segno>=1.6",
     "cryptography>=44",
+    "httpx>=0.28",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8.3",
-    "httpx>=0.28",
     "ruff>=0.8",
 ]
 

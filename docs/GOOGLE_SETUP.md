@@ -35,18 +35,22 @@ Google's console changes its wording from time to time; the steps stay the same.
 
 ## 4. Give them to the app
 
-They become two settings (added to `.env.example` in phase 2):
+They are two settings, plus the site's address for the redirect:
 
 ```
 GOOGLE_CLIENT_ID=<client id>
 GOOGLE_CLIENT_SECRET=<client secret>
+PUBLIC_URL=https://gmail.mattclout.dev
 ```
 
-On your PC: in `.env`. On the server: in the production settings (docs/DEPLOY.md). Never commit
-them. Then **Settings › Gmail connection › Connect** in the app.
+On your PC: in `.env` (leave `PUBLIC_URL` empty there). On the server: in the production
+settings (docs/DEPLOY.md), then restart the app. Never commit them. Then **Settings › Gmail
+connection › Connect Gmail** in the app: Google asks you to choose the account and allow the
+Gmail permission; you come back to Settings, and the first sync starts.
 
 ## Taking access away
 
-- In the app: **Disconnect** (phase 2) deletes the stored token.
+- In the app: **Settings › Gmail connection › Disconnect** revokes and deletes the stored
+  token and the synced metadata.
 - In Google: https://myaccount.google.com/permissions › dev-gmail › **Remove access**. This works
   even if the server is gone.

@@ -5,7 +5,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { useAuth } from "@/lib/auth";
 import { LoginPage } from "@/routes/login";
 import { OverviewPage } from "@/routes/overview";
-import { ActivityPage, AnalysisPage, ArchivePage, RulesPage } from "@/routes/placeholders";
+import { AnalysisPage } from "@/routes/analysis";
+import { ActivityPage, ArchivePage, RulesPage } from "@/routes/placeholders";
 import { SettingsPage } from "@/routes/settings";
 
 export function App() {

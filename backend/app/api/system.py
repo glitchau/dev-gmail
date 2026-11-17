@@ -1,17 +1,18 @@
 """Health (for the deploy and Docker) and the overview figures."""
 
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
 from app import __version__
 from app.config import get_settings
 from app.db import get_db
-from app.models import AuthSession
+from app.models import AuthSession, GmailAccount, Message
 from app.security.sessions import require_admin
 
 router = APIRouter(tags=["system"])
@@ -29,6 +30,11 @@ class ArchiveOut(BaseModel):
 
 class OverviewOut(BaseModel):
     gmail_connected: bool
+    gmail_email: str | None
+    mailbox_messages: int
+    mailbox_bytes: int
+    mailbox_unread: int
+    last_sync_at: datetime | None
     archive: ArchiveOut
     active_rules: int
     version: str
@@ -56,10 +62,25 @@ def _archive_usage(root: Path) -> ArchiveOut:
 
 
 @router.get("/overview", response_model=OverviewOut)
-def overview(_: Annotated[AuthSession, Depends(require_admin)]) -> OverviewOut:
-    # Gmail and rules arrive in phases 2 and 3 (docs/ROADMAP.md).
+def overview(
+    _: Annotated[AuthSession, Depends(require_admin)], db: Annotated[Session, Depends(get_db)]
+) -> OverviewOut:
+    account = db.scalar(select(GmailAccount))
+    count, size, unread = db.execute(
+        select(
+            func.count(),
+            func.coalesce(func.sum(Message.size_bytes), 0),
+            func.coalesce(func.sum(case((Message.is_unread, 1), else_=0)), 0),
+        ).select_from(Message)
+    ).one()
+    # Rules arrive in phase 3 (docs/ROADMAP.md).
     return OverviewOut(
-        gmail_connected=False,
+        gmail_connected=account is not None,
+        gmail_email=account.email if account else None,
+        mailbox_messages=count,
+        mailbox_bytes=int(size),
+        mailbox_unread=int(unread),
+        last_sync_at=account.last_sync_at if account else None,
         archive=_archive_usage(get_settings().archive_dir),
         active_rules=0,
         version=__version__,

@@ -34,6 +34,10 @@ os.environ["APP_ENV"] = "test"
 os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 os.environ["TRUSTED_PROXIES"] = ""
 os.environ["SESSION_COOKIE_SECURE"] = "false"
+os.environ["SCHEDULER_ENABLED"] = "false"
+os.environ["GOOGLE_CLIENT_ID"] = "test-client-id"
+os.environ["GOOGLE_CLIENT_SECRET"] = "test-client-secret"
+os.environ["GMAIL_CONCURRENCY"] = "2"
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
