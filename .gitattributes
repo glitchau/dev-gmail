@@ -1,6 +1,8 @@
-* text=auto
-# Runs in Linux (the image, the server): LF always.
-*.sh text eol=lf
-Dockerfile text eol=lf
-*.py text eol=lf
+# LF everywhere, also in Windows checkouts (matches .editorconfig, Prettier and ruff); only
+# PowerShell scripts are CRLF. Without eol=lf, Git for Windows checks files out as CRLF, and
+# Prettier's check fails on this PC although CI passes.
+* text=auto eol=lf
 *.ps1 text eol=crlf
+*.png binary
+*.ico binary
+*.woff2 binary
