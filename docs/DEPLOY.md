@@ -14,7 +14,8 @@ host it. What it needs from that host:
 | Settings | Everything in `.env.example`; in production `APP_ENV=production` (set by the image), `ENCRYPTION_KEY`, `TRUSTED_PROXIES=127.0.0.1,::1` behind a local proxy; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_URL` (the HTTPS address Google redirects back to) |
 | HTTPS | Required in production: cookies are Secure, and Google only redirects to HTTPS (or localhost) |
 | Memory | About 150 MB; a 256 MB limit is enough (D-003). The daily sync runs inside it |
-| Outbound | HTTPS to `accounts.google.com`, `oauth2.googleapis.com` and `gmail.googleapis.com` (including its `/upload/` path, to put an archived email back) |
+| Outbound | HTTPS to `accounts.google.com`, `oauth2.googleapis.com` and `gmail.googleapis.com` (including its `/upload/` path, to put an archived email back); and, when the owner presses Unsubscribe on a sender who offers one-click (RFC 8058), one POST to that sender's https link (D-024) |
+| Inbound for the AI worker | Nothing extra: the worker on the owner's PC calls `/api/worker/*` over the site's normal HTTPS with its own key (D-022) |
 | Uploads | None; requests are small |
 
 `ENCRYPTION_KEY` must stay the same for the life of the database: keep a copy with the other

@@ -15,6 +15,7 @@ import { useState } from "react";
 import { Bar, BarList } from "@/components/bars";
 import { NeedsGmail } from "@/components/needs-gmail";
 import {
+  Badge,
   Button,
   Card,
   CardContent,
@@ -28,6 +29,8 @@ import {
   api,
   ApiError,
   type BinPreview,
+  type CategoryBucket,
+  type UnsubscribeResult,
   type BinResult,
   type LargeRow,
   type SenderRow,
@@ -42,13 +45,14 @@ import {
   gmailSearchUrl,
 } from "@/lib/utils";
 
-type Tab = "senders" | "domains" | "space" | "largest" | "unsubscribe";
+type Tab = "senders" | "domains" | "space" | "largest" | "unsubscribe" | "categories";
 const TABS: { id: Tab; label: string }[] = [
   { id: "senders", label: "Senders" },
   { id: "domains", label: "Domains" },
   { id: "space", label: "Space" },
   { id: "largest", label: "Largest" },
   { id: "unsubscribe", label: "Unsubscribe" },
+  { id: "categories", label: "AI categories" },
 ];
 const CATEGORY_LABEL: Record<string, string> = {
   primary: "Primary",
@@ -168,6 +172,140 @@ function BinSenderDialog({ sender, onClose }: { sender: SenderRow | null; onClos
   );
 }
 
+function UnsubscribeButton({ row }: { row: SenderRow }) {
+  const queryClient = useQueryClient();
+  const go = useMutation({
+    mutationFn: () => api.post<UnsubscribeResult>("/actions/unsubscribe", { from_email: row.key }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["analysis"] }),
+  });
+
+  function start() {
+    // Opened on the click itself, so the browser allows it; filled in or closed once the server
+    // has answered (it tries one-click first).
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    go.mutate(undefined, {
+      onSuccess: (answer) => {
+        if (answer.url && answer.method !== "mailto" && tab) tab.location.href = answer.url;
+        else tab?.close();
+        if (answer.url && answer.method === "mailto") window.location.href = answer.url;
+      },
+      onError: () => tab?.close(),
+    });
+  }
+
+  if (row.unsubscribe_status === "done" || row.unsubscribe_status === "opened") {
+    return (
+      <span className="inline-flex items-center gap-1">
+        <Badge tone={row.sent_since > 0 ? "warning" : "success"}>
+          {row.sent_since > 0
+            ? `Still sending: ${formatNumber(row.sent_since)}`
+            : row.unsubscribe_status === "done"
+              ? `Unsubscribed ${formatDate(row.unsubscribed_at)}`
+              : `Page opened ${formatDate(row.unsubscribed_at)}`}
+        </Badge>
+        {row.sent_since > 0 && (
+          <Link
+            to={`/rules/new?sender=${encodeURIComponent(row.key)}`}
+            className="text-xs text-primary underline-offset-4 hover:underline"
+          >
+            Make a rule
+          </Link>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Unsubscribe from ${row.key} again`}
+          onClick={start}
+          disabled={go.isPending}
+        >
+          Again
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        title="Ask the sender to stop sending"
+        aria-label={`Unsubscribe from ${row.key}`}
+        onClick={start}
+        disabled={go.isPending}
+      >
+        {go.isPending ? <LoaderCircle className="animate-spin" /> : <MailX />}
+        Unsubscribe
+      </Button>
+      {go.data?.status === "failed" && (
+        <span className="text-xs text-danger" role="alert">
+          {go.data.detail}
+        </span>
+      )}
+      {go.isError && (
+        <span className="text-xs text-danger" role="alert">
+          {go.error instanceof ApiError ? go.error.message : "It didn't work."}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function CategoriesTab() {
+  const buckets = useQuery({
+    queryKey: ["analysis", "categories"],
+    queryFn: () => api.get<CategoryBucket[]>("/analysis/categories"),
+  });
+  if (!buckets.data) return <LoaderCircle className="size-5 animate-spin text-muted-foreground" />;
+  const sorted = buckets.data.filter((b) => b.key !== "__none__");
+  const waiting = buckets.data.find((b) => b.key === "__none__");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>AI categories</CardTitle>
+        <CardDescription>
+          Sorted by the model on your PC.{" "}
+          {waiting && waiting.count > 0 && `${formatNumber(waiting.count)} not sorted yet. `}
+          Set it up and edit the list in{" "}
+          <Link to="/settings" className="text-primary underline-offset-4 hover:underline">
+            Settings
+          </Link>
+          .
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {sorted.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing has been sorted yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {sorted.map((b) => (
+              <li key={b.key} className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="w-40 truncate font-medium">{b.name}</span>
+                <Bar
+                  value={b.count}
+                  max={Math.max(...sorted.map((s) => s.count))}
+                  label={`${b.name}: ${formatNumber(b.count)} emails`}
+                />
+                <span className="w-36 text-right tabular-nums text-muted-foreground">
+                  {formatNumber(b.count)} · {formatBytes(b.bytes)}
+                </span>
+                {b.key !== "other" && (
+                  <Link
+                    to={`/rules/new?ai=${encodeURIComponent(b.key)}&ai_name=${encodeURIComponent(b.name)}`}
+                    className="text-xs text-primary underline-offset-4 hover:underline"
+                  >
+                    Make a rule
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function SenderTable({
   rows,
   group,
@@ -221,18 +359,7 @@ function SenderTable({
               </td>
               <td className="px-5 py-2.5">
                 <div className="flex justify-end gap-1">
-                  {row.unsubscribe_url && (
-                    <a
-                      href={row.unsubscribe_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Open the sender's unsubscribe link"
-                      className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                    >
-                      <MailX className="size-4" />
-                      Unsubscribe
-                    </a>
-                  )}
+                  {row.unsubscribe_url && group === "sender" && <UnsubscribeButton row={row} />}
                   <a
                     href={gmailSearchUrl(
                       group === "sender" ? `from:${row.key}` : `from:@${row.key}`,
@@ -307,6 +434,7 @@ function SendersTab({
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label="Search senders"
+            data-shortcut="search"
             placeholder="Search name or address"
             className="pl-9"
             value={search}
@@ -485,7 +613,9 @@ function UnsubscribeTab({ onBin }: { onBin: (r: SenderRow) => void }) {
         <CardTitle>Unsubscribe candidates</CardTitle>
         <CardDescription>
           Senders with an unsubscribe link who sent at least 5 emails, 80% or more still unread.
-          Unsubscribe opens the sender&apos;s own page or e-mail.
+          Unsubscribe asks the sender to stop straight from your server where they allow it (one
+          click, no page), otherwise it opens their page. Senders still sending two days later are
+          flagged, with a rule to bin the rest.
         </CardDescription>
       </CardHeader>
       {rows.data ? (
@@ -541,6 +671,7 @@ export function AnalysisPage() {
           {tab === "space" && <SpaceTab />}
           {tab === "largest" && <LargestTab />}
           {tab === "unsubscribe" && <UnsubscribeTab onBin={setBinning} />}
+          {tab === "categories" && <CategoriesTab />}
         </div>
         <BinSenderDialog sender={binning} onClose={() => setBinning(null)} />
       </NeedsGmail>

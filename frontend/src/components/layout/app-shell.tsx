@@ -7,6 +7,8 @@ import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 import { Brand } from "./brand";
+import { ShortcutsHelp, useShortcuts } from "@/lib/shortcuts";
+
 import { NAV } from "./nav";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -39,6 +41,7 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
 export function AppShell() {
   const { me, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const shortcuts = useShortcuts();
   const location = useLocation();
   const title = NAV.find((n) =>
     n.to === "/" ? location.pathname === "/" : location.pathname.startsWith(n.to),
@@ -49,7 +52,9 @@ export function AppShell() {
       <aside className="hidden border-r bg-sidebar lg:flex lg:flex-col lg:gap-6 lg:p-4">
         <Brand className="px-2 pt-1" />
         <SideNav />
-        <p className="mt-auto px-3 text-xs text-muted-foreground">gmail.mattclout.dev</p>
+        <p className="mt-auto px-3 text-xs text-muted-foreground">
+          gmail.mattclout.dev · press <kbd className="font-mono">?</kbd> for shortcuts
+        </p>
       </aside>
 
       {open && (
@@ -110,6 +115,7 @@ export function AppShell() {
             <Outlet />
           </div>
         </main>
+        <ShortcutsHelp open={shortcuts.help} onClose={shortcuts.closeHelp} />
       </div>
     </div>
   );

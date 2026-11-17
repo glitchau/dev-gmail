@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -340,3 +340,75 @@ class ArchivedAttachment(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger)
 
     message: Mapped[ArchivedMessage] = relationship(back_populates="attachments")
+
+
+class Category(Base):
+    """One AI category the local model chooses from (D-021). The owner edits the list."""
+
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Stable id used in rules and results: lowercase letters, digits and dashes.
+    key: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(60))
+    # Tells the model what belongs here.
+    hint: Mapped[str] = mapped_column(String(300), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Classification(Base):
+    """The local model's category for one email (D-021). Never the email's text."""
+
+    __tablename__ = "classifications"
+
+    gmail_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    # A category key, or "other" when nothing fits.
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    confidence: Mapped[float] = mapped_column(Float)
+    # The category list it was chosen from (a hash): a changed list means do it again.
+    list_version: Mapped[str] = mapped_column(String(16), index=True)
+    model: Mapped[str] = mapped_column(String(100), default="")
+    classified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class WorkerToken(Base):
+    """The key the worker on the owner's PC uses (D-022). Only its hash is kept."""
+
+    __tablename__ = "worker_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_ip: Mapped[str | None] = mapped_column(String(64))
+    last_model: Mapped[str | None] = mapped_column(String(100))
+
+
+class Unsubscribe(Base):
+    """Unsubscribing from a sender (D-024): how, when, and whether mail kept coming."""
+
+    __tablename__ = "unsubscribes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    from_email: Mapped[str] = mapped_column(String(320), unique=True)
+    # one_click (the server asked the sender, RFC 8058) | link | mailto (opened by the owner)
+    method: Mapped[str] = mapped_column(String(16))
+    # done | failed (one-click refused) | opened (link or mailto: the owner finishes it)
+    status: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SavedView(Base):
+    """A named Gmail search or set of archive filters, to open again in one click (D-025)."""
+
+    __tablename__ = "saved_views"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # search (the Archive picker's Gmail search) | archive (the archive browser's filters)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    params: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=dict
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

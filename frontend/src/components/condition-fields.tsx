@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { Input, Label } from "@/components/ui";
 import type { Category, RuleConditions } from "@/lib/api";
+import { useCategories } from "@/lib/categories";
 import { parseSenders } from "@/lib/rules";
 
 const CATEGORIES: { value: Category; label: string }[] = [
@@ -47,11 +48,15 @@ export function ConditionFields({
   value,
   onChange,
   idPrefix = "",
+  ai = false,
 }: {
   value: ConditionValue;
   onChange: (next: ConditionValue) => void;
   idPrefix?: string;
+  /** Offer the AI category (rules only: a Gmail search can't use it). */
+  ai?: boolean;
 }) {
+  const categories = useCategories(ai);
   const [sendersText, setSendersText] = useState(value.conditions.senders.join(", "));
   const c = value.conditions;
   const id = (name: string) => `${idPrefix}${name}`;
@@ -161,6 +166,44 @@ export function ConditionFields({
         />
         Has an attachment
       </label>
+      {ai && (
+        <>
+          <Field
+            id={id("ai")}
+            label="AI category"
+            hint="From the model on your PC; emails it hasn't sorted yet never match."
+          >
+            <select
+              id={id("ai")}
+              className={selectClass}
+              value={c.ai_category ?? ""}
+              onChange={(e) => setCond("ai_category", e.target.value || null)}
+            >
+              <option value="">Any</option>
+              {(categories.data?.categories ?? []).map((cat) => (
+                <option key={cat.key} value={cat.key}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {c.ai_category && (
+            <Field id={id("ai-sure")} label="Only when the model is at least">
+              <select
+                id={id("ai-sure")}
+                className={selectClass}
+                value={String(c.ai_min_confidence)}
+                onChange={(e) => setCond("ai_min_confidence", Number(e.target.value))}
+              >
+                <option value="0.6">60% sure</option>
+                <option value="0.7">70% sure</option>
+                <option value="0.8">80% sure</option>
+                <option value="0.9">90% sure</option>
+              </select>
+            </Field>
+          )}
+        </>
+      )}
       <details className="md:col-span-2">
         <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">
           Advanced: extra Gmail search terms

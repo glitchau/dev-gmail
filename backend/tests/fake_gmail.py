@@ -26,10 +26,14 @@ def message(
     days_ago: int = 0,
     unsubscribe: str | None = "<mailto:u@seek.com.au>, <https://seek.com.au/unsub?x=1>",
     attachment: bool = False,
+    one_click: bool = False,
+    text: str = "",
 ) -> dict:
     headers = [{"name": "From", "value": sender}, {"name": "Subject", "value": subject}]
     if unsubscribe:
         headers.append({"name": "List-Unsubscribe", "value": unsubscribe})
+    if one_click:
+        headers.append({"name": "List-Unsubscribe-Post", "value": "List-Unsubscribe=One-Click"})
     return {
         "id": message_id,
         "threadId": f"t{message_id}",
@@ -40,6 +44,8 @@ def message(
             "mimeType": "multipart/mixed" if attachment else "multipart/alternative",
             "headers": headers,
         },
+        "snippet": (text or subject)[:100],
+        "text": text or f"The body of {subject}.",
     }
 
 
@@ -80,6 +86,7 @@ class FakeGmail:
         self.untrashed: list[str] = []
         self.inserted: list[str] = []
         self.piece = 7
+        self.full_reads: list[str] = []
 
     # --- search ------------------------------------------------------------------------
 
@@ -159,6 +166,25 @@ class FakeGmail:
 
     def get_metadata(self, message_id: str) -> dict | None:
         return self.messages.get(message_id)
+
+    def get_full(self, message_id: str) -> dict | None:
+        m = self.messages.get(message_id)
+        if m is None:
+            return None
+        self.full_reads.append(message_id)
+        data = base64.urlsafe_b64encode(m["text"].encode()).decode()
+        return {
+            "id": message_id,
+            "snippet": m["snippet"],
+            "payload": {
+                "mimeType": "multipart/mixed",
+                "headers": m["payload"]["headers"],
+                "parts": [
+                    {"mimeType": "text/plain", "body": {"data": data}},
+                    {"mimeType": "application/pdf", "filename": "x.pdf", "body": {"size": 9}},
+                ],
+            },
+        }
 
     def history(self, start_history_id: str):
         if self.history_expired:

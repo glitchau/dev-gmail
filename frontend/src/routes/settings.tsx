@@ -13,6 +13,7 @@ import {
   Input,
   Label,
 } from "@/components/ui";
+import { AiCategoriesCard } from "@/components/ai-categories";
 import { GmailConnectionCard } from "@/components/gmail-connection";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -163,6 +164,8 @@ export function SettingsPage() {
       </Card>
 
       <GmailConnectionCard notice={notice} />
+
+      <AiCategoriesCard />
     </div>
   );
 }

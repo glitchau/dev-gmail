@@ -15,6 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.archive import store
+from app.categories import service as categories
 from app.config import get_settings
 from app.gmail.client import GmailApiError, GmailClient
 from app.gmail.parse import parse_metadata
@@ -75,7 +76,12 @@ def _audit(db: Session, rule: Rule, run: RuleRun) -> None:
 
 
 def _still_to_do(db: Session, defn: RuleDefinition, ids: list[str]) -> list[str]:
-    """Archive-and-keep rules leave out what is already in the archive (Gmail can't tell)."""
+    """What Gmail's search can't decide: the AI category (D-023), and for archive-and-keep rules
+    what is already in the archive."""
+    c = defn.conditions
+    if c.ai_category:
+        sure = categories.matching(db, ids, c.ai_category, c.ai_min_confidence)
+        ids = [i for i in ids if i in sure]
     if "archive" not in defn.actions or defn.archive_mode != "keep":
         return ids
     archived: set[str] = set()

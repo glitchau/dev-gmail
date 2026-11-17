@@ -36,6 +36,8 @@ export function emptyDefinition(): RuleDefinition {
       larger_than_mb: null,
       has_attachment: false,
       unread: null,
+      ai_category: null,
+      ai_min_confidence: 0.8,
     },
     extra_query: "",
     actions: ["trash"],

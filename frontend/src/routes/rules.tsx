@@ -36,6 +36,9 @@ function RuleCard({ rule }: { rule: Rule }) {
               ? `${formatNumber(rule.pending_count ?? 0)} match: approve the run`
               : STATE_LABEL[state]}
           </Badge>
+          {rule.definition.conditions.ai_category && (
+            <Badge>AI: {rule.definition.conditions.ai_category}</Badge>
+          )}
           {rule.definition.actions.map((a) => (
             <Badge key={a} tone="accent">
               {a === "label"

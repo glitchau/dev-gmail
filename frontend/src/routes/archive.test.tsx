@@ -112,6 +112,7 @@ describe("Archive", () => {
       const url = String(input);
       if (init?.method === "POST") posted.push({ url, body: JSON.parse(String(init.body)) });
       if (url.endsWith("/gmail/status")) return json(connected);
+      if (url.includes("/views")) return json([]);
       if (url.endsWith("/archive/search"))
         return json({
           query: "from:shop.example",
@@ -215,6 +216,7 @@ describe("Archive", () => {
           running_job: null,
         });
       if (url.includes("/archive/labels")) return json(["Receipts"]);
+      if (url.includes("/views")) return json([]);
       if (url.includes("/archive/jobs")) return json([]);
       if (url.includes("/archive/messages"))
         return json({ total: 1, page: 1, page_size: 50, items: [detail] });
