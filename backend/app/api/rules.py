@@ -21,7 +21,7 @@ from app.models import (
     RuleRun,
     RuleRunItem,
 )
-from app.rules import engine
+from app.rules import coverage, engine
 from app.rules.definition import (
     MAX_KEEP_SENDERS,
     TEMPLATES,
@@ -233,6 +233,23 @@ def _account(db: Session) -> GmailAccount:
     return account
 
 
+def _refuse_keep_clashes(db: Session, rule_id: int | None, definition: RuleDefinition) -> None:
+    """A sender in a Keep rule can't be in any other rule, nor the other way round (D-042)."""
+    clashes = coverage.keep_clashes(db, rule_id, definition.conditions.senders, keeps(definition))
+    if not clashes:
+        return
+    mine, theirs, name = clashes[0]
+    same = mine if mine == theirs else f"{mine} (overlaps {theirs})"
+    more = f" And {len(clashes) - 1} more." if len(clashes) > 1 else ""
+    if keeps(definition):
+        why = f"{same} is in the rule “{name}”: a sender can't be kept and acted on."
+    else:
+        why = f"{same} is kept as it is by “{name}”: it can't be in another rule."
+    raise HTTPException(
+        status.HTTP_409_CONFLICT, f"{why} Take it out of one of the rules first.{more}"
+    )
+
+
 def _apply(rule: Rule, body: RuleIn) -> bool:
     """Copy the form onto the rule. True if what the rule does changed (approval lapses)."""
     new_hash = definition_hash(body.definition)
@@ -286,6 +303,7 @@ def query_for(body: QueryIn, _: Admin) -> QueryOut:
 
 @router.post("/rules", response_model=RuleOut, status_code=status.HTTP_201_CREATED)
 def create_rule(body: RuleIn, request: Request, session: Admin, db: Db) -> RuleOut:
+    _refuse_keep_clashes(db, None, body.definition)
     rule = Rule(definition_hash="")
     _apply(rule, body)
     db.add(rule)
@@ -307,6 +325,7 @@ def get_rule(rule_id: int, _: Admin, db: Db) -> RuleDetailOut:
 @router.put("/rules/{rule_id}", response_model=RuleOut)
 def update_rule(rule_id: int, body: RuleIn, request: Request, session: Admin, db: Db) -> RuleOut:
     rule = _get(db, rule_id)
+    _refuse_keep_clashes(db, rule.id, body.definition)
     changed = _apply(rule, body)
     audit(
         db, "rule.updated", request, session.user.username, rule_id=rule.id, approval_reset=changed
@@ -347,7 +366,9 @@ def _with_senders(rule: Rule, senders: list[str]) -> RuleIn:
 def add_senders(rule_id: int, body: SendersIn, request: Request, session: Admin, db: Db) -> RuleOut:
     """Add senders to a rule (D-041). A rule that acts then needs a new preview and approval."""
     rule = _get(db, rule_id)
-    changed = _apply(rule, _with_senders(rule, body.senders))
+    updated = _with_senders(rule, body.senders)
+    _refuse_keep_clashes(db, rule.id, updated.definition)
+    changed = _apply(rule, updated)
     audit(
         db, "rule.senders_added", request, session.user.username, rule_id=rule.id,
         senders=body.senders, approval_reset=changed and not rule.approved,
@@ -363,6 +384,12 @@ KEEP_NAME = "Keep (do nothing)"
 def keep_senders(body: SendersIn, request: Request, session: Admin, db: Db) -> RuleOut:
     """Put senders in a Keep rule in one go (D-041): the first Keep rule with room, or a new
     one. Their mail is left alone, and they count as having a rule."""
+    _refuse_keep_clashes(
+        db, None,
+        RuleDefinition.model_validate(
+            {"conditions": {"senders": body.senders}, "actions": ["keep"]}
+        ),
+    )  # fmt: skip
     keep_rules = [
         r for r in db.scalars(select(Rule).order_by(Rule.id))
         if (r.definition or {}).get("actions") == ["keep"]

@@ -203,3 +203,11 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 - [x] Rules page as a searchable table with a state filter (frontend `analysis-norule.test.tsx`
       "searches names, senders and actions, and filters by state")
 - Looked at in a browser with made-up data (desktop and phone)
+
+## Keep rules are exclusive; Senders table icons (done, 2026-11-18)
+
+- [x] A sender in a Keep rule can't be in a rule that acts, either way round (D-042;
+      `backend/tests/test_coverage.py` `test_a_kept_sender_cant_be_in_another_rule`,
+      `test_entries_overlap_like_coverage`)
+- [x] Unsubscribe only on the Unsubscribe tab; bin/archive buttons as icons with tooltips
+      (frontend `phase5.test.tsx` "unsubscribes in one click, closing the tab it opened")
