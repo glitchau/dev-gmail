@@ -505,3 +505,15 @@ entry: Date, Context, Options considered, Decision, Consequences.
   fills the first Keep rule with room ("Keep (do nothing)", then "... 2"). The Rules page is a
   table: search over names, senders, the search and the action; filter by state. On phones the
   header's Sign out shows as its icon, so the header fits.
+
+## D-042: A kept sender belongs to its Keep rule only; a quieter Senders table
+- Date: 2026-11-18
+- Context: the owner wants a sender in a Keep rule never to be in any other rule (an error),
+  the Unsubscribe button off the Senders table, and its bin/archive buttons as icons.
+- Decision: saving a rule (create, edit, add senders, one-click Keep) is refused (409, naming
+  the sender and the other rule) when a Keep rule and a rule that acts would share a sender,
+  whichever is saved second. Senders overlap as coverage does (D-041): the same address, an
+  address and a domain covering it, or a domain and its subdomain; Keep rules may share
+  senders with each other. Analysis › Senders no longer shows Unsubscribe (the Unsubscribe tab
+  still does); "All their mail" and "All except" are icon buttons with tooltips (a title, and
+  the same name for screen readers).

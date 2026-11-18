@@ -168,7 +168,8 @@ describe("Phase 5", () => {
           sync_interval_hours: 24,
           sync: { state: "idle", last_sync_at: "2026-11-17T00:00:00Z" },
         });
-      if (url.includes("/analysis/senders")) return json([seek]);
+      if (url.includes("/analysis/senders") || url.includes("/analysis/unsubscribe"))
+        return json([seek]);
       return json({
         messages: 9,
         bytes: 0,
@@ -179,6 +180,12 @@ describe("Phase 5", () => {
       });
     });
     wrap(<AnalysisPage />);
+    // Not on the Senders tab (D-042): only on the Unsubscribe tab.
+    expect(await screen.findByText("news@shop.example")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Unsubscribe from news@shop.example" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Unsubscribe" }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Unsubscribe from news@shop.example" }),
     );

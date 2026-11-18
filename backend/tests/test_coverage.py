@@ -104,3 +104,50 @@ def test_a_rule_that_acts_has_at_most_100_senders(client, signed_in, mailbox, mo
     assert over.status_code == 422 and "at most 100" in over.json()["detail"]
     keep = client.post("/api/rules/keep", json={"senders": many}, headers=signed_in)
     assert keep.status_code == 200  # Keep rules take up to 500
+
+
+def test_entries_overlap_like_coverage():
+    from app.rules.coverage import overlap
+
+    assert overlap("mum@example.com", "MUM@example.com")
+    assert overlap("mum@example.com", "@example.com") and overlap("@example.com", "mum@example.com")
+    assert overlap("x@mail.example.com", "example.com")
+    assert overlap("@mail.example.com", "@example.com")
+    assert not overlap("mum@example.com", "dad@example.com")
+    assert not overlap("@example.com", "@notexample.com")
+
+
+def test_a_kept_sender_cant_be_in_another_rule(client, signed_in, mailbox, monkeypatch):
+    """D-042: Keep and acting rules never share a sender, whichever is saved second."""
+    connect(mailbox, monkeypatch)
+    keep = rule(client, signed_in, ["mum@example.com"], actions=["keep"], name="Family")
+    body = {"name": "Bin it", "definition": {"conditions": {"senders": ["@example.com"]},
+                                             "actions": ["trash"]}}  # fmt: skip
+    refused = client.post("/api/rules", json=body, headers=signed_in)
+    assert refused.status_code == 409
+    assert "mum@example.com" in refused.json()["detail"] and "Family" in refused.json()["detail"]
+
+    jobs = rule(client, signed_in, ["@seek.com.au"], name="Jobs")
+    edited = {"name": "Jobs", "definition": {"conditions": {"senders": ["@seek.com.au",
+              "mum@example.com"]}, "actions": ["trash"]}}  # fmt: skip
+    assert client.put(f"/api/rules/{jobs['id']}", json=edited, headers=signed_in).status_code == 409
+    added = client.post(f"/api/rules/{jobs['id']}/senders", json={"senders": ["mum@example.com"]},
+                        headers=signed_in)  # fmt: skip
+    assert added.status_code == 409
+
+    # The other way: a sender another rule acts on can't be kept.
+    kept = client.post("/api/rules/keep", json={"senders": ["jobs@seek.com.au"]},
+                       headers=signed_in)  # fmt: skip
+    assert kept.status_code == 409 and "Jobs" in kept.json()["detail"]
+    grown = client.post(f"/api/rules/{keep['id']}/senders", json={"senders": ["@seek.com.au"]},
+                        headers=signed_in)  # fmt: skip
+    assert grown.status_code == 409
+
+    # Keep rules don't clash with each other, and a rule may keep its own senders when edited.
+    assert client.post("/api/rules/keep", json={"senders": ["mum@example.com"]},
+                       headers=signed_in).status_code == 200  # fmt: skip
+    renamed = {"name": "Jobs adverts", "definition": {"conditions": {"senders": ["@seek.com.au"]},
+               "actions": ["trash"]}}  # fmt: skip
+    assert (
+        client.put(f"/api/rules/{jobs['id']}", json=renamed, headers=signed_in).status_code == 200
+    )

@@ -356,12 +356,15 @@ function SenderTable({
   group,
   onAct,
   onExcept,
+  unsubscribe = false,
 }: {
   rows: SenderRow[];
   group: "sender" | "domain";
   onAct?: (row: SenderRow, group: "sender" | "domain") => void;
   /** "All except" (D-040): only on the Senders tab. */
   onExcept?: (row: SenderRow) => void;
+  /** The Unsubscribe button: only on the Unsubscribe tab (D-042). */
+  unsubscribe?: boolean;
 }) {
   if (rows.length === 0) return <p className="p-5 text-sm text-muted-foreground">Nothing here.</p>;
   return (
@@ -388,7 +391,9 @@ function SenderTable({
                 {row.name && <p className="truncate text-xs text-muted-foreground">{row.key}</p>}
               </td>
               <td className="px-3 py-2.5 text-right tabular-nums">{formatNumber(row.count)}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{formatBytes(row.bytes)}</td>
+              <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+                {formatBytes(row.bytes)}
+              </td>
               <td className="px-3 py-2.5">
                 <div className="flex items-center gap-2">
                   <Bar
@@ -407,7 +412,9 @@ function SenderTable({
               </td>
               <td className="px-5 py-2.5">
                 <div className="flex justify-end gap-1">
-                  {row.unsubscribe_url && group === "sender" && <UnsubscribeButton row={row} />}
+                  {unsubscribe && row.unsubscribe_url && group === "sender" && (
+                    <UnsubscribeButton row={row} />
+                  )}
                   <a
                     href={gmailSearchUrl(
                       group === "sender" ? `from:${row.key}` : `from:@${row.key}`,
@@ -441,23 +448,25 @@ function SenderTable({
                   {onAct && (
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="icon"
+                      className="size-8 text-muted-foreground"
                       onClick={() => onAct(row, group)}
+                      title="Bin or archive all their mail"
                       aria-label={`Act on all mail from ${row.key}`}
                     >
                       <Trash2 />
-                      All their mail…
                     </Button>
                   )}
                   {onExcept && (
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="icon"
+                      className="size-8 text-muted-foreground"
                       onClick={() => onExcept(row)}
+                      title="Bin or archive all their mail except what you keep"
                       aria-label={`Choose what to keep from ${row.key}, then act on the rest`}
                     >
                       <ListFilter />
-                      All except…
                     </Button>
                   )}
                 </div>
@@ -680,7 +689,7 @@ function UnsubscribeTab({
         </CardDescription>
       </CardHeader>
       {rows.data ? (
-        <SenderTable rows={rows.data} group="sender" onAct={onAct} />
+        <SenderTable rows={rows.data} group="sender" onAct={onAct} unsubscribe />
       ) : (
         <LoaderCircle className="m-5 size-5 animate-spin text-muted-foreground" />
       )}

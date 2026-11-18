@@ -136,6 +136,8 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   too), whatever the rule's state. `GET /analysis/senders/without-rule` lists the rest;
   `POST /rules/{id}/senders` adds senders (a rule that acts then needs approving again);
   `POST /rules/keep` puts senders in the first Keep rule with room, or a new one.
+  A sender can't be in a Keep rule and a rule that acts (`coverage.keep_clashes`, D-042):
+  saving either is refused with 409.
 - **Approval:** `POST /rules/{id}/approve` with a preview of the same definition hash, under an
   hour old. Editing what the rule does clears it.
 - **Run:** search again → over 500 (or over the confirmed size) → stop as `needs_approval` →
