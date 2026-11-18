@@ -74,17 +74,19 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   synced metadata.
 - **Sync (metadata only, D-010; `app/gmail/sync.py`):** full: `users.getProfile` for the
   `historyId`, `users.messages.list` (Spam and Bin excluded) for the ids, `has:attachment` for
-  the attachment flag, then `users.messages.get?format=metadata` (From, Subject, Date,
-  List-Unsubscribe; size, labels) for each, `GMAIL_CONCURRENCY` at a time, stored in chunks of
+  the attachment flag, then `users.messages.get?format=metadata` (From, To, Cc, Bcc, Subject,
+  Date, List-Unsubscribe; size, labels) for each, `GMAIL_CONCURRENCY` at a time, stored in chunks of
   200 with progress; an interrupted first sync resumes with the emails it doesn't have yet.
   Incremental: `users.history.list` from the stored `historyId`; changed messages are
-  refetched, deleted or binned ones removed. If the history is too old, a full sync runs
+  refetched, deleted or binned ones removed, and sent emails without recipients yet (synced
+  before D-038) are read again. If the history is too old, a full sync runs
   instead. Every call spends its quota cost from one shared budget (`QuotaBudget`,
   `GMAIL_UNITS_PER_SECOND`, D-015); quota and rate errors wait and retry, as do server errors. One sync at a time,
   in a background thread; the scheduler thread starts one daily.
 - **Analysis** (`app/api/analysis.py`): SQL over `messages` only: summary, by year and
-  category, senders and domains (count, space, unread share, last read; D-011), largest emails,
-  unsubscribe candidates.
+  category, senders and domains of received mail (count, space, unread share, last read;
+  D-011), largest emails, unsubscribe candidates; and sent mail (D-038): totals, by year,
+  recipients and their domains (`jsonb_array_elements_text` over `recipients`), largest sent.
 - **Actions:** move to Bin with `users.messages.trash`, one message at a time in parallel; later
   labels with `batchModify`. Never `messages.delete` (D-004). "Bin all from a sender" (D-012)
   needs the previewed count and logs every id it moved.
@@ -97,7 +99,7 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
 | `admin_users`, `auth_sessions`, `login_attempts`, `audit_events` | Sign-in (phase 1) |
 | `gmail_accounts` | The one connected address, encrypted refresh token, granted scopes, last `historyId`, sync state and progress (phase 2) |
 | `oauth_states` | Google sign-ins in progress: hashed state, encrypted PKCE verifier, 10-minute expiry (phase 2) |
-| `messages` | Metadata of every message except Spam and Bin (no bodies): ids, sender and domain, subject, date, size, labels, category, read/starred/important, unsubscribe header, attachments flag (phase 2) |
+| `messages` | Metadata of every message except Spam and Bin (no bodies): ids, sender and domain, subject, date, size, labels, category, read/starred/important, unsubscribe header, attachments flag (phase 2); sent or not, and the To/Cc/Bcc addresses and their domains (D-038) |
 | `rules`, `rule_runs`, `rule_run_items` | Rule definitions (conditions as JSON, Gmail query, actions, approval) and each run with what it touched (phase 3) |
 | `archive_jobs` | Archiving picked by hand: the ids, the mode, progress, failures (phase 4) |
 | `archived_messages` | Each archived email: its file, SHA-256, size, sender, To/Cc, subject, date, labels (ids and names), where its text and HTML bodies are, what was done to the Gmail copy, any restore (phase 4) |

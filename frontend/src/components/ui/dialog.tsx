@@ -21,7 +21,12 @@ export function Dialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal?.();
+    // Opened as a modal (centred, with a backdrop, focus kept inside). Rendering it with the
+    // `open` attribute instead would make it a plain box at the top of the page.
+    if (open && !dialog.open) {
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open", ""); // test environments without showModal
+    }
     if (!open && dialog.open) dialog.close?.();
   }, [open]);
 
@@ -29,7 +34,6 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      open
       aria-label={title}
       onClose={onClose}
       onCancel={(e) => {
@@ -37,7 +41,7 @@ export function Dialog({
         onClose();
       }}
       className={cn(
-        "m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border bg-card p-0 text-card-foreground shadow-2xl",
+        "m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border bg-card p-0 text-card-foreground shadow-2xl",
         "backdrop:bg-black/50 backdrop:backdrop-blur-sm",
         className,
       )}

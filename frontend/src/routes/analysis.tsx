@@ -36,6 +36,7 @@ import {
 } from "@/lib/api";
 import { draftFrom, mailLink, type Idea } from "@/lib/mail";
 import { ChartsTab } from "./analysis-charts";
+import { SentTab } from "./analysis-sent";
 
 type CategoryDetail = {
   key: string;
@@ -55,7 +56,8 @@ import {
   gmailSearchUrl,
 } from "@/lib/utils";
 
-type Tab = "senders" | "domains" | "space" | "charts" | "largest" | "unsubscribe" | "categories";
+type Tab =
+  "senders" | "domains" | "space" | "charts" | "largest" | "unsubscribe" | "categories" | "sent";
 const TABS: { id: Tab; label: string }[] = [
   { id: "senders", label: "Senders" },
   { id: "domains", label: "Domains" },
@@ -64,6 +66,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "largest", label: "Largest" },
   { id: "unsubscribe", label: "Unsubscribe" },
   { id: "categories", label: "AI categories" },
+  { id: "sent", label: "Sent" },
 ];
 const CATEGORY_LABEL: Record<string, string> = {
   primary: "Primary",
@@ -667,7 +670,8 @@ export function AnalysisPage() {
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Analysis</h2>
         <p className="text-sm text-muted-foreground">
-          Everything except Spam and Bin, from the last sync. &quot;Unread&quot; is how much of a
+          Everything except Spam and Bin, from the last sync. Senders, Domains and Unsubscribe count
+          mail you received; Sent is what you sent. &quot;Unread&quot; is how much of a
           sender&apos;s mail you never opened.
         </p>
       </div>
@@ -704,6 +708,7 @@ export function AnalysisPage() {
           {tab === "largest" && <LargestTab />}
           {tab === "unsubscribe" && <UnsubscribeTab onAct={onAct} />}
           {tab === "categories" && <CategoriesTab />}
+          {tab === "sent" && <SentTab />}
         </div>
         <ActionDialog
           key={acting ? `${acting.group}-${acting.row.key}` : "closed"}

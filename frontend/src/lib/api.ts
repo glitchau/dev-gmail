@@ -134,6 +134,27 @@ export type LargeRow = {
   received_at: string;
   size_bytes: number;
   has_attachments: boolean;
+  recipients: string[];
+};
+
+/** What the owner sent (D-038). */
+export type SentSummary = {
+  messages: number;
+  bytes: number;
+  with_attachments: number;
+  recipients: number;
+  oldest: string | null;
+  newest: string | null;
+  by_year: Bucket[];
+  recipients_missing: number;
+};
+
+export type RecipientRow = {
+  key: string;
+  count: number;
+  bytes: number;
+  first_sent: string;
+  last_sent: string;
 };
 
 export type BinPreview = { count: number; bytes: number; starred_kept: number };

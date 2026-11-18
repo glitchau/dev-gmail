@@ -151,6 +151,15 @@ class Message(Base):
     is_important: Mapped[bool] = mapped_column(Boolean)
     has_attachments: Mapped[bool] = mapped_column(Boolean)
     list_unsubscribe: Mapped[str | None] = mapped_column(Text)
+    # Sent by the owner (Gmail's SENT label), and to whom: To, Cc and Bcc addresses and their
+    # domains, lower case (D-038). None until the email's metadata is read again after 0009.
+    is_sent: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    recipients: Mapped[list[str] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
+    recipient_domains: Mapped[list[str] | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

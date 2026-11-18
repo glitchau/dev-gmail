@@ -65,6 +65,7 @@ class LargeRow(BaseModel):
     received_at: datetime
     size_bytes: int
     has_attachments: bool
+    recipients: list[str] = []  # for sent emails
 
 
 class SenderIn(BaseModel):
@@ -150,7 +151,7 @@ def _sender_rows(
             func.max(case((Message.is_unread.is_(False), Message.received_at))),
             func.max(Message.list_unsubscribe),
         )
-        .where(key != "")
+        .where(key != "", Message.is_sent.is_(False))  # mail received (D-038)
         .group_by(key)
         .having(count >= min_count)
     )
@@ -236,8 +237,14 @@ def unsubscribe_candidates(
 
 
 @router.get("/analysis/largest", response_model=list[LargeRow])
-def largest(_: Admin, db: Db, limit: int = Query(50, ge=1, le=200)) -> list[LargeRow]:
-    rows = db.scalars(select(Message).order_by(Message.size_bytes.desc()).limit(limit)).all()
+def largest(
+    _: Admin, db: Db, limit: int = Query(50, ge=1, le=200), sent: bool | None = None
+) -> list[LargeRow]:
+    """The biggest emails; sent=true only what the owner sent, false only what they received."""
+    query = select(Message)
+    if sent is not None:
+        query = query.where(Message.is_sent.is_(sent))
+    rows = db.scalars(query.order_by(Message.size_bytes.desc()).limit(limit)).all()
     return [
         LargeRow(
             gmail_id=m.gmail_id,
@@ -247,8 +254,115 @@ def largest(_: Admin, db: Db, limit: int = Query(50, ge=1, le=200)) -> list[Larg
             received_at=m.received_at,
             size_bytes=m.size_bytes,
             has_attachments=m.has_attachments,
+            recipients=m.recipients or [],
         )
         for m in rows
+    ]
+
+
+# --- sent mail (D-038) ------------------------------------------------------------------------
+
+
+class SentSummaryOut(BaseModel):
+    messages: int
+    bytes: int
+    with_attachments: int
+    recipients: int  # different addresses written to
+    oldest: datetime | None
+    newest: datetime | None
+    by_year: list[Bucket]
+    # Sent emails synced before recipients were kept; the next sync reads them again.
+    recipients_missing: int
+
+
+class RecipientRow(BaseModel):
+    key: str  # an address, or a domain
+    count: int
+    bytes: int
+    first_sent: datetime
+    last_sent: datetime
+
+
+def _own_address(db: Session) -> str:
+    return (db.scalar(select(GmailAccount.email)) or "").lower()
+
+
+@router.get("/analysis/sent", response_model=SentSummaryOut)
+def sent_summary(_: Admin, db: Db) -> SentSummaryOut:
+    """What the owner sent: how much, when, and to how many people."""
+    total = db.execute(
+        select(
+            func.count(),
+            _sum(Message.size_bytes),
+            _sum(case((Message.has_attachments, 1), else_=0)),
+            func.min(Message.received_at),
+            func.max(Message.received_at),
+            _sum(case((Message.recipients.is_(None), 1), else_=0)),
+        ).where(Message.is_sent)
+    ).one()
+    year = extract("year", Message.received_at).cast(Integer)
+    years = db.execute(
+        select(year, func.count(), _sum(Message.size_bytes))
+        .where(Message.is_sent)
+        .group_by(year)
+        .order_by(year)
+    ).all()
+    addr = (
+        select(func.jsonb_array_elements_text(Message.recipients).label("addr"))
+        .where(Message.is_sent, Message.recipients.is_not(None))
+        .subquery()
+    )
+    people = db.scalar(
+        select(func.count(func.distinct(addr.c.addr))).where(addr.c.addr != _own_address(db))
+    )
+    return SentSummaryOut(
+        messages=total[0],
+        bytes=int(total[1]),
+        with_attachments=int(total[2]),
+        recipients=people or 0,
+        oldest=total[3],
+        newest=total[4],
+        by_year=[Bucket(key=str(y), count=n, bytes=int(b)) for y, n, b in years],
+        recipients_missing=int(total[5]),
+    )
+
+
+@router.get("/analysis/sent/recipients", response_model=list[RecipientRow])
+def sent_recipients(
+    _: Admin,
+    db: Db,
+    group: Literal["recipient", "domain"] = "recipient",
+    sort: Literal["count", "bytes"] = "count",
+    q: str = Query("", max_length=100),
+    limit: int = Query(50, ge=1, le=200),
+) -> list[RecipientRow]:
+    """Who the owner writes to most (or sends the most space to). An email to three people
+    counts once for each of them; the owner's own address is left out."""
+    column = Message.recipients if group == "recipient" else Message.recipient_domains
+    each = (
+        select(
+            func.jsonb_array_elements_text(column).label("key"),
+            Message.size_bytes.label("size"),
+            Message.received_at.label("at"),
+        )
+        .where(Message.is_sent, column.is_not(None))
+        .subquery()
+    )
+    count = func.count()
+    size = _sum(each.c.size)
+    query = select(each.c.key, count, size, func.min(each.c.at), func.max(each.c.at)).group_by(
+        each.c.key
+    )
+    own = _own_address(db)
+    if group == "recipient" and own:
+        query = query.where(each.c.key != own)
+    if q.strip():
+        query = query.where(each.c.key.ilike(f"%{q.strip().lower()}%"))
+    order = count if sort == "count" else size
+    query = query.order_by(order.desc(), each.c.key).limit(limit)
+    return [
+        RecipientRow(key=k, count=n, bytes=int(b), first_sent=first, last_sent=last)
+        for k, n, b, first, last in db.execute(query).all()
     ]
 
 

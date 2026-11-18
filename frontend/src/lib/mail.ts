@@ -16,6 +16,8 @@ export type MailRow = {
   category: string;
   ai_category: string | null;
   archived: boolean;
+  is_sent: boolean;
+  recipients: string[];
   thread_count: number;
 };
 
@@ -102,12 +104,23 @@ export type ActionJob = {
   finished_at: string | null;
 };
 
+/** "To mum@example.com +2" for a sent email; `first`: the address (or @domain) to name. */
+export function toText(recipients: string[], first = ""): string {
+  if (recipients.length === 0) return "To (unknown until the next sync)";
+  const shown = recipients.find((r) => first && r.endsWith(first)) ?? recipients[0];
+  const more = recipients.length > 1 ? ` +${recipients.length - 1}` : "";
+  return `To ${shown}${more}`;
+}
+
 /** The Mail page's filters, as kept in its address. */
 export const FILTER_KEYS = [
   "q",
   "subject",
   "sender",
   "domain",
+  "sent",
+  "to",
+  "to_domain",
   "category",
   "ai",
   "label",

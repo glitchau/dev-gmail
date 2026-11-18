@@ -146,3 +146,26 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 - [x] Rule runs show their total and progress while they work; a run cut short by a restart is
       recorded (D-037; `backend/tests/test_rules.py` `test_a_run_saves_its_progress_as_it_goes`,
       `test_a_run_cut_short_by_a_restart_is_recorded`)
+
+## After phase 6: sent mail (done, 2026-11-18)
+
+- [x] Recipients (To, Cc, Bcc) kept for every email, and filled in by the next sync for sent
+      mail synced before (D-038; `backend/tests/test_sent.py`
+      `test_recipients_come_from_to_cc_and_bcc`,
+      `test_the_next_sync_fills_in_missing_recipients`)
+- [x] Analysis › Sent: totals, who you write to (people and domains), by year, largest sent
+      (`test_the_sent_summary`, `test_top_recipients_and_domains`,
+      `test_largest_sent_and_received`)
+- [x] Open, archive or bin sent mail by recipient or one by one; the Mail page filters by
+      recipient (`test_the_mail_page_filters_by_recipient`,
+      `test_bin_everything_sent_to_someone`, frontend `analysis-sent.test.tsx`)
+- [x] Senders, Domains and Unsubscribe leave sent mail out (`test_senders_leave_out_sent_mail`)
+- Looked at in a browser with made-up data (Sent tab, Bin dialog preview, Mail page filtered
+  by recipient)
+
+## Phone layout fixes (done, 2026-11-18)
+
+- [x] No page is wider than a phone screen: hidden table labels no longer stretch the page,
+      and the Sent tab's two cards stack (checked at 375 px on every page and Analysis tab)
+- [x] Confirmation dialogs open as modals, centred in the screen with a backdrop, however far
+      the page is scrolled (`frontend/src/components/ui/dialog.test.tsx`)

@@ -110,6 +110,11 @@
   html.dark {
     color-scheme: dark;
   }
+  /* Hidden labels in a table (.sr-only is absolutely positioned) stay inside the table's
+     sideways scroll box; without this they stretch the whole page on a phone. */
+  table {
+    position: relative;
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: "cv11", "ss01";
