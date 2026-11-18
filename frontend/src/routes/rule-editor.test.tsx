@@ -121,6 +121,28 @@ describe("RuleEditorPage", () => {
     expect(await screen.findByRole("button", { name: /run now/i })).toBeInTheDocument();
   });
 
+  it("shows the count while a preview searches Gmail, then the sample", async () => {
+    let polls = 0;
+    mockApi({
+      "/rules/7": () => rule(),
+      "/rules/7/preview": () => ({ ...preview, status: "previewing", matched: 0, items: [] }),
+      "/rules/runs/41": () => {
+        polls += 1;
+        return polls < 2 ? { ...preview, status: "previewing", matched: 1500, items: [] } : preview;
+      },
+    });
+    renderAt("/rules/7");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/Searching Gmail… 0 emails so far/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve this rule/i })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/Searching Gmail… 1,500 emails so far/, {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("New jobs", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve this rule/i })).toBeInTheDocument();
+  }, 10_000);
+
   it("asks before a run larger than the cap, then sends the confirmed size", async () => {
     const posted = mockApi({
       "/rules/7": () => rule({ approved: true, approved_at: "2026-11-17T00:00:02Z" }),

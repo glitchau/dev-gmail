@@ -12,7 +12,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-Action = Literal["trash", "label", "mark_read", "remove_inbox", "archive"]
+# "keep": do nothing; the senders are looked at and left alone on purpose (D-041).
+Action = Literal["trash", "label", "mark_read", "remove_inbox", "archive", "keep"]
+MAX_SENDERS = 100  # in a rule that acts: Gmail's search gets too long beyond this
+MAX_KEEP_SENDERS = 500  # a Keep rule never searches Gmail
 # After archiving, what happens to the Gmail copy (D-007, D-016).
 ArchiveMode = Literal["bin", "keep", "label"]
 Category = Literal["primary", "social", "promotions", "updates", "forums"]
@@ -25,7 +28,7 @@ _BAD_TEXT = re.compile(r"[(){}]")
 class Conditions(BaseModel):
     """All set conditions must match (AND)."""
 
-    senders: list[str] = Field(default_factory=list, max_length=30)
+    senders: list[str] = Field(default_factory=list, max_length=500)
     subject: str = Field("", max_length=200)
     words: str = Field("", max_length=200)
     category: Category | None = None
@@ -85,6 +88,11 @@ class RuleDefinition(BaseModel):
     @model_validator(mode="after")
     def _check(self) -> "RuleDefinition":
         actions = list(dict.fromkeys(self.actions))
+        if "keep" in actions and len(actions) > 1:
+            raise ValueError("Keep (do nothing) can't be combined with other actions")
+        limit = MAX_KEEP_SENDERS if actions == ["keep"] else MAX_SENDERS
+        if len(self.conditions.senders) > limit:
+            raise ValueError(f"A rule like this can name at most {limit} senders")
         if "trash" in actions and len(actions) > 1:
             raise ValueError("Move to Bin can't be combined with other actions")
         if "archive" in actions and len(actions) > 1:
@@ -228,3 +236,8 @@ TEMPLATES: dict[str, dict] = {
         },
     },
 }
+
+
+def keeps(defn: RuleDefinition) -> bool:
+    """A Keep rule: it never acts, never runs, needs no approval (D-041)."""
+    return defn.actions == ["keep"]

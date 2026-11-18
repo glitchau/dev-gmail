@@ -462,3 +462,46 @@ entry: Date, Context, Options considered, Decision, Consequences.
   the one-off action dialog (D-028: preview count, queue, starred left alone unless picked).
   Senders, Domains and Unsubscribe count only received mail; the headline totals, Space, Charts
   and Largest still cover everything.
+
+## D-039: Rule previews run in the background
+- Date: 2026-11-18
+- Context: previewing a rule sometimes gave a 504: the preview read every page of Gmail's
+  search (500 ids a page) inside the request, and a broad rule, or Gmail being slow while a
+  sync shares the quota, took longer than the 60 s nginx waits.
+- Decision: `POST /rules/{id}/preview` records the run as `previewing` and returns at once; a
+  background thread reads the search, saving the running count every 500 ids, then the
+  sample, and marks it `preview` (or `error`, with why, including "connect Gmail again" when
+  Google refuses). The editor shows "Searching Gmail… N emails so far" and polls until it is
+  done. Approval refuses a preview still searching. Previews don't use the task queue (they
+  only read, and shouldn't wait behind a long run). A preview cut short by a restart is
+  recorded as interrupted, as rule runs are (D-037).
+
+## D-040: "All except" for a sender
+- Date: 2026-11-18
+- Context: the owner wanted to bin all of a sender's mail except some of it, chosen by Gmail
+  tab (e.g. Promotions), AI category, or a date range, from the Senders tab only.
+- Decision: each row of Analysis › Senders (not Domains or Unsubscribe) has "All except…". Its
+  dialog shows the sender's mail by Gmail tab and AI category (counts and space, from
+  `/analysis/sender-breakdown`) and a date range; the owner ticks what to keep, and the live
+  count shows what is left. An email is kept if it matches any ticked choice. Keeping an AI
+  category also keeps emails the AI hasn't sorted yet, unless unticked, so they aren't binned
+  just for being unsorted. Starred mail is kept as always. Continue opens the one-off action
+  dialog (D-028) with the selection `{sender, keep}`: Bin, Archive, label or tidy, the same
+  previewed count and the queue; the job's scope records what was kept.
+
+## D-041: Every sender has a rule, even one that does nothing
+- Date: 2026-11-18
+- Context: the owner wants every sender to have a rule, which may be to do nothing; a rule
+  table they can search; and, on the Analysis page, the senders without a rule, to give rules
+  one by one or in groups. They chose: a rule naming the address or its domain counts, paused
+  or not approved too; grouping into a new rule, into an existing rule, or one click Keep; and
+  that a do-nothing rule needs no preview or approval.
+- Decision: a new action, Keep (do nothing), alone in a rule. It is approved when saved (there
+  is nothing to approve), never runs (Run now refuses, the schedule skips it), and can name up
+  to 500 senders; rules that act name at most 100 (was 30), so Gmail's search stays short.
+  Analysis › No rule: how many senders (received mail) have a rule, and the rest with search,
+  sort and ticks; per sender Keep or Rule…, and for ticked senders a new rule for them all, add
+  to an existing rule (a rule that acts then needs a new preview and approval), or Keep. Keep
+  fills the first Keep rule with room ("Keep (do nothing)", then "... 2"). The Rules page is a
+  table: search over names, senders, the search and the action; filter by state. On phones the
+  header's Sign out shows as its icon, so the header fits.

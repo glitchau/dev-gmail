@@ -160,7 +160,7 @@ export type RecipientRow = {
 export type BinPreview = { count: number; bytes: number; starred_kept: number };
 export type BinResult = { binned: number; bytes: number; failed: number };
 
-export type RuleAction = "trash" | "label" | "mark_read" | "remove_inbox" | "archive";
+export type RuleAction = "trash" | "label" | "mark_read" | "remove_inbox" | "archive" | "keep";
 export type ArchiveMode = "bin" | "keep" | "label";
 export type Category = "primary" | "social" | "promotions" | "updates" | "forums";
 
@@ -187,7 +187,8 @@ export type RuleDefinition = {
   archive_mode: ArchiveMode;
 };
 
-export type RunStatus = "running" | "preview" | "done" | "partial" | "needs_approval" | "error";
+export type RunStatus =
+  "running" | "previewing" | "preview" | "done" | "partial" | "needs_approval" | "error";
 
 export type Rule = {
   id: number;

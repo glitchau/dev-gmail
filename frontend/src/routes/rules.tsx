@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Clock, Lightbulb, LoaderCircle, Plus, Sparkles, Workflow } from "lucide-react";
+import { Lightbulb, LoaderCircle, Plus, Search, Sparkles, Workflow } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { Badge, Card } from "@/components/ui";
+import { Badge, Card, Input } from "@/components/ui";
 import { api, type Rule, type RuleTemplate } from "@/lib/api";
 import { draftFrom, mailLink, type Idea } from "@/lib/mail";
 import {
@@ -22,6 +23,7 @@ const STATE_TONE: Record<RuleState, "neutral" | "accent" | "success" | "warning"
   active: "success",
   paused: "neutral",
   waiting: "warning",
+  keep: "accent",
 };
 
 /** Rules that would help most (D-030), from what the mailbox shows. */
@@ -71,56 +73,168 @@ function Suggestions() {
 const linkButton =
   "inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition [&_svg]:size-4";
 
-function RuleCard({ rule }: { rule: Rule }) {
-  const state = ruleState(rule);
+function actionText(rule: Rule): string {
+  return rule.definition.actions
+    .map((a) =>
+      a === "label"
+        ? `Label "${rule.definition.label_name}"`
+        : a === "archive"
+          ? `Archive, ${ARCHIVE_MODE_LABEL[rule.definition.archive_mode].toLowerCase()}`
+          : ACTION_LABEL[a],
+    )
+    .join(", ");
+}
+
+/** What the rule matches, in words: its senders first, then the rest of the search. */
+function SendersCell({ rule }: { rule: Rule }) {
+  const senders = rule.definition.conditions.senders;
+  if (senders.length === 0)
+    return (
+      <code className="block max-w-48 truncate text-xs text-muted-foreground" title={rule.query}>
+        {rule.query}
+      </code>
+    );
   return (
-    <Link to={`/rules/${rule.id}`} className="block">
-      <Card className="flex flex-col gap-3 p-5 transition hover:border-primary/50 hover:shadow-md">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-semibold">{rule.name}</h3>
-          <Badge tone={STATE_TONE[state]}>
-            {state === "waiting"
-              ? `${formatNumber(rule.pending_count ?? 0)} match: approve the run`
-              : STATE_LABEL[state]}
-          </Badge>
-          {rule.definition.conditions.ai_category && (
-            <Badge>AI: {rule.definition.conditions.ai_category}</Badge>
-          )}
-          {rule.definition.actions.map((a) => (
-            <Badge key={a} tone="accent">
-              {a === "label"
-                ? `Label "${rule.definition.label_name}"`
-                : a === "archive"
-                  ? `Archive, ${ARCHIVE_MODE_LABEL[rule.definition.archive_mode].toLowerCase()}`
-                  : ACTION_LABEL[a]}
-            </Badge>
-          ))}
+    <span className="block max-w-48 truncate" title={senders.join(", ")}>
+      {senders.slice(0, 2).join(", ")}
+      {senders.length > 2 && (
+        <span className="text-muted-foreground"> +{formatNumber(senders.length - 2)}</span>
+      )}
+    </span>
+  );
+}
+
+const STATE_FILTERS: { id: RuleState | "all"; label: string }[] = [
+  { id: "all", label: "Any state" },
+  { id: "active", label: STATE_LABEL.active },
+  { id: "keep", label: STATE_LABEL.keep },
+  { id: "draft", label: STATE_LABEL.draft },
+  { id: "waiting", label: STATE_LABEL.waiting },
+  { id: "paused", label: STATE_LABEL.paused },
+];
+
+/** Every rule in one table you can search (D-041): names, senders, the search, the action. */
+function RulesTable({ rules }: { rules: Rule[] }) {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [state, setState] = useState<RuleState | "all">("all");
+  const needle = search.trim().toLowerCase();
+  const shown = rules
+    .filter((r) => state === "all" || ruleState(r) === state)
+    .filter(
+      (r) =>
+        !needle ||
+        [r.name, r.query, actionText(r), ...r.definition.conditions.senders].some((t) =>
+          t.toLowerCase().includes(needle),
+        ),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <div className="relative w-full max-w-sm">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label="Search rules"
+            data-shortcut="search"
+            placeholder="Search name, sender or action"
+            className="pl-9"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
-        <code className="block truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
-          {rule.query}
-        </code>
-        {nextRunText(rule) && (
-          <p className="flex items-center gap-1.5 text-sm">
-            <Clock className="size-3.5 text-muted-foreground" />
-            {nextRunText(rule)}
-          </p>
-        )}
-        <p className="text-sm text-muted-foreground">
-          {rule.stats.runs === 0 ? (
-            "Not run yet."
-          ) : (
-            <>
-              {formatNumber(rule.stats.acted)} emails in {formatNumber(rule.stats.runs)} runs
-              {rule.definition.actions.includes("trash") && (
-                <>, {formatBytes(rule.stats.bytes)} freed</>
-              )}
-              . Last run {formatDateTime(rule.last_run_at)}
-              {rule.last_run_status && `: ${RUN_STATUS_LABEL[rule.last_run_status].toLowerCase()}`}.
-            </>
-          )}
-        </p>
-      </Card>
-    </Link>
+        <select
+          aria-label="State"
+          className="h-9 rounded-lg border bg-card px-2 text-sm"
+          value={state}
+          onChange={(e) => setState(e.target.value as RuleState | "all")}
+        >
+          {STATE_FILTERS.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <span className="text-sm text-muted-foreground">
+          {shown.length === rules.length
+            ? `${formatNumber(rules.length)} rules`
+            : `${formatNumber(shown.length)} of ${formatNumber(rules.length)} rules`}
+        </span>
+      </div>
+      {shown.length === 0 ? (
+        <p className="border-t p-5 text-sm text-muted-foreground">No rule matches.</p>
+      ) : (
+        <div className="overflow-x-auto border-t">
+          <table className="w-full min-w-[40rem] text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr className="border-b">
+                <th className="px-5 py-2 font-medium">Rule</th>
+                <th className="px-3 py-2 font-medium">Senders</th>
+                <th className="px-3 py-2 font-medium">Does</th>
+                <th className="px-3 py-2 font-medium">State</th>
+                <th className="px-5 py-2 text-right font-medium">Done so far</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((rule) => {
+                const st = ruleState(rule);
+                return (
+                  <tr
+                    key={rule.id}
+                    className="cursor-pointer border-b last:border-0 hover:bg-muted/40"
+                    onClick={() => navigate(`/rules/${rule.id}`)}
+                  >
+                    <td className="max-w-64 px-5 py-2.5">
+                      <Link
+                        to={`/rules/${rule.id}`}
+                        className="block truncate font-medium hover:underline"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {rule.name}
+                      </Link>
+                      {rule.definition.conditions.ai_category && (
+                        <span className="text-xs text-muted-foreground">
+                          AI: {rule.definition.conditions.ai_category}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <SendersCell rule={rule} />
+                    </td>
+                    <td className="max-w-40 px-3 py-2.5">{actionText(rule)}</td>
+                    <td className="px-3 py-2.5">
+                      <Badge tone={STATE_TONE[st]} className="whitespace-nowrap">
+                        {st === "waiting"
+                          ? `${formatNumber(rule.pending_count ?? 0)} match: approve`
+                          : STATE_LABEL[st]}
+                      </Badge>
+                      <span className="mt-1 block max-w-56 text-xs text-muted-foreground">
+                        {nextRunText(rule) ?? "Preview and approve it first."}
+                      </span>
+                    </td>
+                    <td className="px-5 py-2.5 text-right text-xs whitespace-nowrap tabular-nums">
+                      {rule.stats.runs === 0 ? (
+                        <span className="text-muted-foreground">Not run yet</span>
+                      ) : (
+                        <>
+                          {formatNumber(rule.stats.acted)} emails
+                          {rule.stats.bytes > 0 && `, ${formatBytes(rule.stats.bytes)}`}
+                          <span className="block text-muted-foreground">
+                            last {formatDateTime(rule.last_run_at)}
+                            {rule.last_run_status &&
+                              `: ${RUN_STATUS_LABEL[rule.last_run_status].toLowerCase()}`}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -166,13 +280,7 @@ export function RulesPage() {
       </div>
 
       {rules.isPending && <LoaderCircle className="size-6 animate-spin text-muted-foreground" />}
-      {rules.data && rules.data.length > 0 && (
-        <div className="grid gap-3">
-          {rules.data.map((rule) => (
-            <RuleCard key={rule.id} rule={rule} />
-          ))}
-        </div>
-      )}
+      {rules.data && rules.data.length > 0 && <RulesTable rules={rules.data} />}
       {rules.data?.length === 0 && (
         <Card className="flex flex-col items-center gap-3 border-dashed px-6 py-12 text-center">
           <span className="grid size-12 place-items-center rounded-2xl bg-accent text-accent-foreground">

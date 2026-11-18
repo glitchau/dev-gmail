@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import Select, cast, func, or_, select
+from sqlalchemy import Select, and_, cast, func, not_, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -586,18 +586,146 @@ def similar(gmail_id: str, _: Admin, db: Db) -> list[Idea]:
     return ideas
 
 
+# --- one sender's mail, for "All except" (D-040) ---------------------------------------------
+
+
+class Count(BaseModel):
+    key: str
+    name: str
+    count: int
+    bytes: int
+
+
+class SenderBreakdown(BaseModel):
+    sender: str
+    count: int
+    bytes: int
+    starred: int
+    oldest: datetime | None
+    newest: datetime | None
+    categories: list[Count]  # Gmail's tabs
+    ai: list[Count]  # AI categories (current list)
+    unclassified: int  # no AI category yet
+
+
+# Under /analysis: /mail/{gmail_id}, defined above, would catch a /mail/... path.
+@router.get("/analysis/sender-breakdown", response_model=SenderBreakdown)
+def sender_breakdown(
+    _: Admin, db: Db, sender: str = Query(min_length=3, max_length=320)
+) -> SenderBreakdown:
+    """One sender's mail by Gmail tab and AI category, and its date range."""
+    address = sender.strip().lower()
+    mine = Message.from_email == address
+    size = func.coalesce(func.sum(Message.size_bytes), 0)
+    n, total, starred, oldest, newest = db.execute(
+        select(
+            func.count(), size, func.count().filter(Message.is_starred),
+            func.min(Message.received_at), func.max(Message.received_at),
+        ).where(mine)
+    ).one()  # fmt: skip
+    tabs = db.execute(
+        select(Message.category, func.count(), size)
+        .where(mine)
+        .group_by(Message.category)
+        .order_by(func.count().desc())
+    ).all()
+    version = categories.current_version(db)
+    names = {c.key: c.name for c in categories.categories(db)}
+    names.setdefault(categories.OTHER, "Other")
+    ai = db.execute(
+        select(Classification.category, func.count(), size)
+        .join(Classification, Classification.gmail_id == Message.gmail_id)
+        .where(mine, Classification.list_version == version)
+        .group_by(Classification.category)
+        .order_by(func.count().desc())
+    ).all()
+    return SenderBreakdown(
+        sender=address, count=n, bytes=int(total), starred=starred, oldest=oldest, newest=newest,
+        categories=[Count(key=k, name=k.capitalize(), count=c, bytes=int(b)) for k, c, b in tabs],
+        ai=[Count(key=k, name=names.get(k, k), count=c, bytes=int(b)) for k, c, b in ai],
+        unclassified=n - sum(c for _, c, _ in ai),
+    )  # fmt: skip
+
+
 # --- one-off actions (D-028) ------------------------------------------------------------------
+
+
+class Keep(BaseModel):
+    """ "All except" for a sender (D-040): what to leave alone. An email is kept when it matches
+    any of these: one of the Gmail tabs, one of the AI categories (or, with `unclassified`, no
+    AI category yet), or a date inside the range."""
+
+    categories: list[GmailCategory] = Field(default_factory=list, max_length=5)
+    ai: list[str] = Field(default_factory=list, max_length=40)
+    unclassified: bool = False
+    after: datetime | None = None  # kept: received on or after this moment...
+    before: datetime | None = None  # ...and before this one
+
+    @model_validator(mode="after")
+    def _clean(self) -> "Keep":
+        for name in ("after", "before"):
+            value = getattr(self, name)
+            if value is not None and value.tzinfo is None:
+                setattr(self, name, value.replace(tzinfo=UTC))
+        if any(len(a) > 40 for a in self.ai):
+            raise ValueError("not an AI category")
+        if not (self.categories or self.ai or self.unclassified or self.after or self.before):
+            raise ValueError("choose something to keep")
+        if self.after and self.before and self.after >= self.before:
+            raise ValueError("the date range ends before it starts")
+        return self
+
+    def condition(self, version: str):
+        """SQL: the emails to keep."""
+        parts = []
+        if self.categories:
+            parts.append(Message.category.in_(self.categories))
+        if self.ai:
+            parts.append(
+                Message.gmail_id.in_(
+                    select(Classification.gmail_id).where(
+                        Classification.category.in_(self.ai),
+                        Classification.list_version == version,
+                    )
+                )
+            )
+        if self.unclassified:
+            parts.append(
+                Message.gmail_id.not_in(
+                    select(Classification.gmail_id).where(Classification.list_version == version)
+                )
+            )
+        dates = []
+        if self.after:
+            dates.append(Message.received_at >= self.after)
+        if self.before:
+            dates.append(Message.received_at < self.before)
+        if dates:
+            parts.append(and_(*dates))
+        return or_(*parts)
+
+    def text(self) -> str:
+        bits = list(self.categories) + [f"AI {a}" for a in self.ai]
+        if self.unclassified:
+            bits.append("not categorised yet")
+        if self.after or self.before:
+            start = self.after.date().isoformat() if self.after else "the start"
+            end = self.before.date().isoformat() if self.before else "now"
+            bits.append(f"{start} to {end}")
+        return ", ".join(bits)
 
 
 class Selection(BaseModel):
     """Picked emails or conversations (starred included), or everything from a sender, a
-    domain, or matching a filter (starred left alone)."""
+    domain, or matching a filter (starred left alone). With a sender, `keep` leaves some of
+    their mail alone ("All except", D-040)."""
 
     ids: list[str] = Field(default_factory=list, max_length=CAP)
     threads: list[str] = Field(default_factory=list, max_length=CAP)
     sender: str | None = Field(None, max_length=320)
     domain: str | None = Field(None, max_length=255)
     filter: MailFilter | None = None
+    keep: Keep | None = None
 
     @field_validator("ids", "threads")
     @classmethod
@@ -612,6 +740,8 @@ class Selection(BaseModel):
                   self.filter is not None]  # fmt: skip
         if sum(chosen) != 1:
             raise ValueError("choose emails, conversations, a sender, a domain or a filter")
+        if self.keep is not None and not self.sender:
+            raise ValueError("keep goes only with a sender")
         return self
 
     @property
@@ -631,8 +761,12 @@ def _resolve(db: Session, sel: Selection) -> tuple[list[str], int, int, str]:
         scope = f"{len(sel.threads)} conversations picked"
     elif sel.sender:
         address = sel.sender.strip().lower()
-        rows = db.execute(query.where(Message.from_email == address)).all()
+        query = query.where(Message.from_email == address)
         scope = f"sender {address}"
+        if sel.keep is not None:
+            query = query.where(not_(sel.keep.condition(version)))
+            scope += f" except {sel.keep.text()}"
+        rows = db.execute(query).all()
     elif sel.domain:
         domain = sel.domain.strip().lower().lstrip("@")
         rows = db.execute(query.where(Message.from_domain == domain)).all()

@@ -7,7 +7,13 @@ export const ACTION_LABEL: Record<RuleAction, string> = {
   mark_read: "Mark read",
   remove_inbox: "Remove from Inbox",
   archive: "Archive",
+  keep: "Keep (do nothing)",
 };
+
+/** A Keep rule: their mail is left alone on purpose; it never runs (D-041). */
+export function isKeep(rule: { definition: RuleDefinition }): boolean {
+  return rule.definition.actions.length === 1 && rule.definition.actions[0] === "keep";
+}
 
 /** What happens to the Gmail copy once the archived one is checked (D-007). */
 export const ARCHIVE_MODE_LABEL: Record<ArchiveMode, string> = {
@@ -18,6 +24,7 @@ export const ARCHIVE_MODE_LABEL: Record<ArchiveMode, string> = {
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   running: "Running",
+  previewing: "Previewing",
   preview: "Preview",
   done: "Done",
   partial: "Partly done",
@@ -48,20 +55,22 @@ export function emptyDefinition(): RuleDefinition {
   };
 }
 
-export type RuleState = "draft" | "active" | "paused" | "waiting";
+export type RuleState = "draft" | "active" | "paused" | "waiting" | "keep";
 
 /** What the rule is doing, for its badge. */
 export function ruleState(rule: Rule): RuleState {
+  if (isKeep(rule)) return "keep";
   if (!rule.approved) return "draft";
   if (rule.pending_count !== null) return "waiting";
   return rule.enabled ? "active" : "paused";
 }
 
 export const STATE_LABEL: Record<RuleState, string> = {
-  draft: "Needs preview and approval",
+  draft: "Needs approval",
   active: "Active",
   paused: "Paused",
   waiting: "Waiting for you",
+  keep: "Keeps mail",
 };
 
 /** "a@b.c, d.com" or one per line -> ["a@b.c", "d.com"]. */
@@ -74,6 +83,7 @@ export function parseSenders(text: string): string[] {
 
 /** When the rule next runs on its own (D-035), in a sentence; null for a draft. */
 export function nextRunText(rule: Rule, now = new Date()): string | null {
+  if (isKeep(rule)) return "Never runs: their mail is left as it is.";
   if (!rule.approved) return null;
   if (rule.run_queued) return "Run now is waiting in the queue.";
   if (!rule.enabled) return "Paused: it won't run on its own.";

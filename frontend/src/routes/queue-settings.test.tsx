@@ -147,12 +147,15 @@ describe("Queue, sync frequency, AI pause and next rule run", () => {
       enabled: true,
       run_queued: false,
       next_run_at: new Date(2026, 10, 18, 16, 5).toISOString(),
+      definition: { actions: ["trash"] },
     } as Rule;
     expect(nextRunText(base, now)).toMatch(/^Next run: today at 0?4:05 pm, after the sync\.$/i);
     expect(nextRunText({ ...base, next_run_at: null }, now)).toMatch(/Automatic runs are off/);
     expect(nextRunText({ ...base, enabled: false }, now)).toMatch(/^Paused/);
     expect(nextRunText({ ...base, run_queued: true }, now)).toMatch(/queue/);
     expect(nextRunText({ ...base, approved: false }, now)).toBeNull();
+    const keep = { ...base, definition: { actions: ["keep"] } } as Rule;
+    expect(nextRunText(keep, now)).toMatch(/^Never runs/);
     expect(formatWhen(new Date(2026, 10, 19, 6, 30).toISOString(), now)).toMatch(/^tomorrow at /);
     expect([formatInterval(0), formatInterval(1), formatInterval(6), formatInterval(24)]).toEqual([
       "off",

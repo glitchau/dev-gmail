@@ -107,9 +107,9 @@ export function AppShell() {
             <span className="hidden px-2 text-sm text-muted-foreground sm:inline">
               {me?.username}
             </span>
-            <Button variant="ghost" size="sm" onClick={() => void logout()}>
+            <Button variant="ghost" size="sm" aria-label="Sign out" onClick={() => void logout()}>
               <LogOut />
-              Sign out
+              <span className="hidden sm:inline">Sign out</span>
             </Button>
           </div>
         </header>

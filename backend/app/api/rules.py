@@ -1,5 +1,6 @@
 """Rules: create, edit, preview, approve, run (D-006, D-013, D-014) and the activity log."""
 
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -21,7 +22,14 @@ from app.models import (
     RuleRunItem,
 )
 from app.rules import engine
-from app.rules.definition import TEMPLATES, RuleDefinition, build_query, definition_hash
+from app.rules.definition import (
+    MAX_KEEP_SENDERS,
+    TEMPLATES,
+    RuleDefinition,
+    build_query,
+    definition_hash,
+    keeps,
+)
 from app.security.sessions import audit, require_admin
 
 router = APIRouter(tags=["rules"])
@@ -200,7 +208,7 @@ def _rule_out(db: Session, rule: Rule) -> RuleOut:
 
 
 def _next_run(db: Session, rule: Rule) -> datetime | None:
-    if not (rule.enabled and rule.approved):
+    if not (rule.enabled and rule.approved) or (rule.definition or {}).get("actions") == ["keep"]:
         return None
     account = db.scalar(select(GmailAccount))
     if account is None:
@@ -235,7 +243,12 @@ def _apply(rule: Rule, body: RuleIn) -> bool:
     rule.definition_hash = new_hash
     rule.query = build_query(body.definition)
     rule.updated_at = datetime.now(UTC)
-    if changed:
+    if keeps(body.definition):  # never acts: nothing to preview or approve (D-041)
+        if changed or not rule.approved_hash:
+            rule.approved_at = datetime.now(UTC)
+        rule.approved_hash = new_hash
+        rule.pending_count = None
+    elif changed:
         rule.approved_at = None
         rule.approved_hash = None
         rule.pending_count = None
@@ -310,13 +323,99 @@ def delete_rule(rule_id: int, request: Request, session: Admin, db: Db) -> None:
     db.commit()
 
 
+class SendersIn(BaseModel):
+    senders: list[str] = Field(min_length=1, max_length=500)
+
+
+def _with_senders(rule: Rule, senders: list[str]) -> RuleIn:
+    """The rule as it is, with these senders added (validated as any edit is)."""
+    definition = dict(rule.definition)
+    conditions = dict(definition.get("conditions", {}))
+    conditions["senders"] = list(conditions.get("senders", [])) + senders
+    definition["conditions"] = conditions
+    try:
+        return RuleIn(
+            name=rule.name, enabled=rule.enabled,
+            definition=RuleDefinition.model_validate(definition),
+        )  # fmt: skip
+    except ValidationError as exc:
+        message = str(exc.errors()[0].get("msg", "Not valid.")).removeprefix("Value error, ")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message) from exc
+
+
+@router.post("/rules/{rule_id}/senders", response_model=RuleOut)
+def add_senders(rule_id: int, body: SendersIn, request: Request, session: Admin, db: Db) -> RuleOut:
+    """Add senders to a rule (D-041). A rule that acts then needs a new preview and approval."""
+    rule = _get(db, rule_id)
+    changed = _apply(rule, _with_senders(rule, body.senders))
+    audit(
+        db, "rule.senders_added", request, session.user.username, rule_id=rule.id,
+        senders=body.senders, approval_reset=changed and not rule.approved,
+    )  # fmt: skip
+    db.commit()
+    return _rule_out(db, rule)
+
+
+KEEP_NAME = "Keep (do nothing)"
+
+
+@router.post("/rules/keep", response_model=RuleOut)
+def keep_senders(body: SendersIn, request: Request, session: Admin, db: Db) -> RuleOut:
+    """Put senders in a Keep rule in one go (D-041): the first Keep rule with room, or a new
+    one. Their mail is left alone, and they count as having a rule."""
+    keep_rules = [
+        r for r in db.scalars(select(Rule).order_by(Rule.id))
+        if (r.definition or {}).get("actions") == ["keep"]
+    ]  # fmt: skip
+    for rule in keep_rules:
+        senders = rule.definition.get("conditions", {}).get("senders", [])
+        if len(senders) + len(body.senders) <= MAX_KEEP_SENDERS:
+            _apply(rule, _with_senders(rule, body.senders))
+            break
+    else:
+        name = KEEP_NAME if not keep_rules else f"{KEEP_NAME} {len(keep_rules) + 1}"
+        rule = Rule(definition_hash="")
+        _apply(
+            rule,
+            RuleIn(
+                name=name,
+                definition=RuleDefinition.model_validate(
+                    {"conditions": {"senders": body.senders}, "actions": ["keep"]}
+                ),
+            ),
+        )
+        db.add(rule)
+        db.flush()
+        audit(db, "rule.created", request, session.user.username, rule_id=rule.id, name=name)
+    audit(
+        db, "rule.senders_added", request, session.user.username, rule_id=rule.id,
+        senders=body.senders, approval_reset=False,
+    )  # fmt: skip
+    db.commit()
+    return _rule_out(db, rule)
+
+
 @router.post("/rules/{rule_id}/preview", response_model=RunDetailOut)
 def preview_rule(rule_id: int, _: Admin, db: Db) -> RunDetailOut:
-    """What the rule matches in Gmail right now (changes nothing)."""
+    """Start a preview of what the rule matches in Gmail right now (changes nothing). It runs
+    in the background: follow it with GET /rules/runs/{id} until it is no longer "previewing"
+    (D-039; a broad search can take longer than nginx waits for a request)."""
     rule = _get(db, rule_id)
-    account = _account(db)
-    run = engine.preview(db, rule, sync.make_client(account))
-    return _detail(db, run, rule)
+    _account(db)  # Gmail must be connected
+    run = engine.start_preview(db, rule)
+    run_id = run.id
+
+    def client(session: Session):  # in the preview's own session, not this request's
+        return sync.make_client(session.scalar(select(GmailAccount)))
+
+    if tasks.INLINE:
+        engine.preview(run_id, client)
+    else:
+        threading.Thread(
+            target=engine.preview, args=(run_id, client), name=f"preview-{run_id}", daemon=True
+        ).start()
+    db.expire_all()
+    return _detail(db, db.get(RuleRun, run_id), rule)
 
 
 @router.post("/rules/{rule_id}/approve", response_model=RuleOut)
@@ -328,6 +427,8 @@ def approve_rule(
     run = db.get(RuleRun, body.preview_run_id)
     if run is None or run.rule_id != rule.id or run.trigger != "preview":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Preview the rule first.")
+    if run.status != "preview":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Wait for the preview to finish.")
     if run.definition_hash != rule.definition_hash:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "The rule changed since that preview. Preview it again."
@@ -358,6 +459,10 @@ def run_rule(rule_id: int, body: RunIn, request: Request, session: Admin, db: Db
     """Run now, in the background. Above the cap it first answers over_cap with the count; the
     owner then confirms with allow_up_to (D-014)."""
     rule = _get(db, rule_id)
+    if (rule.definition or {}).get("actions") == ["keep"]:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This rule keeps mail as it is: there is nothing to run."
+        )
     if not rule.approved:
         raise HTTPException(status.HTTP_409_CONFLICT, "Preview and approve the rule first.")
     account = _account(db)

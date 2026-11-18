@@ -77,9 +77,30 @@ export type MailLabel = { id: string; name: string };
 export type Selection =
   | { ids: string[] }
   | { threads: string[] }
-  | { sender: string }
+  | { sender: string; keep?: Keep }
   | { domain: string }
   | { filter: Record<string, string | boolean> };
+
+/** "All except" for a sender (D-040): an email matching any of these is left alone. */
+export type Keep = {
+  categories?: string[];
+  ai?: string[];
+  unclassified?: boolean;
+  after?: string;
+  before?: string;
+};
+
+export type SenderBreakdown = {
+  sender: string;
+  count: number;
+  bytes: number;
+  starred: number;
+  oldest: string | null;
+  newest: string | null;
+  categories: { key: string; name: string; count: number; bytes: number }[];
+  ai: { key: string; name: string; count: number; bytes: number }[];
+  unclassified: number;
+};
 
 export type MailAction = "trash" | "archive" | "label" | "mark_read" | "remove_inbox";
 

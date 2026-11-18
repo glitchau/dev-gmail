@@ -8,6 +8,7 @@ the local metadata so the analysis stays right until the next sync.
 """
 
 import logging
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
@@ -18,6 +19,7 @@ from app.archive import store
 from app.categories import service as categories
 from app.config import get_settings
 from app.gmail.client import GmailApiError, GmailClient
+from app.gmail.oauth import OAuthError
 from app.gmail.parse import parse_metadata
 from app.models import ArchivedMessage, AuditEvent, Message, Rule, RuleRun, RuleRunItem
 from app.rules.definition import RuleDefinition, build_query
@@ -97,28 +99,65 @@ def _still_to_do(db: Session, defn: RuleDefinition, ids: list[str]) -> list[str]
     return [i for i in ids if i not in archived]
 
 
-def preview(db: Session, rule: Rule, client: GmailClient) -> RuleRun:
-    """What the rule matches right now, with a sample. Changes nothing in Gmail."""
-    defn = _definition(rule)
-    query = build_query(defn)
+def start_preview(db: Session, rule: Rule) -> RuleRun:
+    """A preview, recorded as "previewing"; `preview` fills it in (in the background, D-039)."""
     run = RuleRun(
         rule_id=rule.id,
         trigger="preview",
-        status="preview",
+        status="previewing",
         definition_hash=rule.definition_hash,
-        query=query,
+        query=build_query(_definition(rule)),
     )
     db.add(run)
-    db.flush()
-    ids = _still_to_do(db, defn, list(client.list_ids(query)))
-    run.matched = len(ids)
-    for message in _fetch(client, ids[:SAMPLE]):
-        row = parse_metadata(message) if message else None
-        if row:
-            db.add(_item(run, row, "sample"))
-    run.finished_at = _now()
     db.commit()
     return run
+
+
+PREVIEW_SAVE_EVERY = 500  # ids counted between saves of the running total
+
+
+def preview(run_id: int, client_factory: Callable[[Session], GmailClient]) -> None:
+    """What the rule matches right now, with a sample. Changes nothing in Gmail.
+
+    Gmail's search is read page by page and the count saved as it goes, so the editor can show
+    it; a broad rule can take minutes, far longer than a web request may (D-039).
+    """
+    from app.db import get_sessionmaker  # noqa: PLC0415
+
+    with get_sessionmaker()() as db:
+        run = db.get(RuleRun, run_id)
+        rule = db.get(Rule, run.rule_id) if run else None
+        if run is None or rule is None:
+            return
+        try:
+            defn = _definition(rule)
+            client = client_factory(db)
+            ids: list[str] = []
+            for message_id in client.list_ids(run.query):
+                ids.append(message_id)
+                if len(ids) % PREVIEW_SAVE_EVERY == 0:
+                    run.matched = len(ids)
+                    db.commit()
+            ids = _still_to_do(db, defn, ids)
+            run.matched = len(ids)
+            for message in _fetch(client, ids[:SAMPLE]):
+                row = parse_metadata(message) if message else None
+                if row:
+                    db.add(_item(run, row, "sample"))
+            run.status = "preview"
+        except Exception as exc:  # noqa: BLE001 - shown to the owner in the editor
+            log.exception("Preview of rule %s failed", rule.id)
+            db.rollback()
+            run = db.get(RuleRun, run_id)
+            run.status = "error"
+            text = str(exc) or exc.__class__.__name__
+            if isinstance(exc, OAuthError):
+                text += (
+                    " Google no longer accepts this app's access: connect Gmail again in Settings."
+                )
+            run.error = text[:500]
+        run.finished_at = _now()
+        db.commit()
 
 
 def execute(
@@ -131,6 +170,8 @@ def execute(
     """
     if not rule.approved:
         raise ValueError("The rule needs a preview and approval first.")
+    if (rule.definition or {}).get("actions") == ["keep"]:
+        raise ValueError("A Keep rule never acts on mail.")
     defn = _definition(rule)
     query = build_query(defn)
     run = RuleRun(
@@ -281,7 +322,7 @@ def run_scheduled(db: Session, client: GmailClient) -> list[RuleRun]:
     """Every enabled, approved rule, after the daily sync (D-014). Each in its own run."""
     runs = []
     for rule in db.scalars(select(Rule).where(Rule.enabled).order_by(Rule.id)).all():
-        if rule.approved:
+        if rule.approved and (rule.definition or {}).get("actions") != ["keep"]:
             runs.append(execute(db, rule, client, "schedule"))
     return runs
 
@@ -291,7 +332,7 @@ def reset_interrupted() -> None:
     from app.db import get_sessionmaker  # noqa: PLC0415
 
     with get_sessionmaker()() as db:
-        for run in db.scalars(select(RuleRun).where(RuleRun.status == "running")):
+        for run in db.scalars(select(RuleRun).where(RuleRun.status.in_(("running", "previewing")))):
             run.status = "error"
             run.error = "Interrupted by a restart. What was done stays done; run it again."
             run.finished_at = _now()

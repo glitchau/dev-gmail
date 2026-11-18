@@ -44,14 +44,20 @@ import {
   ACTION_LABEL,
   ARCHIVE_MODE_LABEL,
   emptyDefinition,
+  isKeep,
   nextRunText,
   RUN_STATUS_LABEL,
 } from "@/lib/rules";
 import { cn, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/utils";
 
 const CHANGE_ACTIONS: RuleAction[] = ["label", "mark_read", "remove_inbox"];
-type Kind = "trash" | "archive" | "tidy";
+type Kind = "trash" | "archive" | "tidy" | "keep";
 const KINDS: { id: Kind; label: string; hint: string }[] = [
+  {
+    id: "keep",
+    label: "Keep (do nothing)",
+    hint: "Leave it as it is. No preview or approval needed.",
+  },
   { id: "trash", label: "Move to Bin", hint: "Gmail keeps it 30 days, then deletes it." },
   { id: "archive", label: "Archive", hint: "Save it on your server, then bin, keep or label it." },
   { id: "tidy", label: "Keep, but tidy", hint: "Label, mark read, take out of the Inbox." },
@@ -92,28 +98,34 @@ function RuleForm({
   const [name, setName] = useState(initialName);
   const [def, setDef] = useState<RuleDefinition>(initial);
   const built = useBuiltQuery(def);
-  const kind: Kind = def.actions.includes("trash")
-    ? "trash"
-    : def.actions.includes("archive")
-      ? "archive"
-      : "tidy";
+  const kind: Kind = def.actions.includes("keep")
+    ? "keep"
+    : def.actions.includes("trash")
+      ? "trash"
+      : def.actions.includes("archive")
+        ? "archive"
+        : "tidy";
 
   const setKind = (next: Kind) =>
     setDef((d) => ({
       ...d,
       actions:
-        next === "trash"
-          ? ["trash"]
-          : next === "archive"
-            ? ["archive"]
-            : kind === "tidy"
-              ? d.actions
-              : ["mark_read"],
+        next === "keep"
+          ? ["keep"]
+          : next === "trash"
+            ? ["trash"]
+            : next === "archive"
+              ? ["archive"]
+              : kind === "tidy"
+                ? d.actions
+                : ["mark_read"],
     }));
 
   const toggleChange = (action: RuleAction) =>
     setDef((d) => {
-      const current: RuleAction[] = d.actions.filter((a) => a !== "trash" && a !== "archive");
+      const current: RuleAction[] = d.actions.filter(
+        (a) => a !== "trash" && a !== "archive" && a !== "keep",
+      );
       const next = current.includes(action)
         ? current.filter((a) => a !== action)
         : [...current, action];
@@ -168,7 +180,11 @@ function RuleForm({
           <CardDescription>Starred emails are always left alone.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Kind of action">
+          <div
+            className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4"
+            role="radiogroup"
+            aria-label="Kind of action"
+          >
             {KINDS.map((k) => (
               <button
                 key={k.id}
@@ -331,7 +347,17 @@ function SampleTable({ run }: { run: RunDetail }) {
 
 function ApprovalPanel({ rule }: { rule: RuleDetail }) {
   const queryClient = useQueryClient();
-  const [preview, setPreview] = useState<RunDetail | null>(null);
+  // A preview searches Gmail in the background (D-039): follow it until it is done.
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const previewRun = useQuery({
+    queryKey: ["rule-run", previewId],
+    queryFn: () => api.get<RunDetail>(`/rules/runs/${previewId}`),
+    enabled: previewId !== null,
+    staleTime: Infinity, // a finished preview never changes; one still searching is polled
+    refetchInterval: (query) => (query.state.data?.status === "previewing" ? 1500 : false),
+  });
+  const preview = previewId !== null ? (previewRun.data ?? null) : null;
+  const searching = preview?.status === "previewing";
   const [confirmLarge, setConfirmLarge] = useState<number | null>(null);
   const [queued, setQueued] = useState<string | null>(null);
   const refresh = () => {
@@ -342,7 +368,8 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
   const runPreview = useMutation({
     mutationFn: () => api.post<RunDetail>(`/rules/${rule.id}/preview`),
     onSuccess: (run) => {
-      setPreview(run);
+      queryClient.setQueryData(["rule-run", run.id], run);
+      setPreviewId(run.id);
       refresh();
     },
   });
@@ -350,7 +377,7 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
     mutationFn: (runId: number) =>
       api.post<Rule>(`/rules/${rule.id}/approve`, { preview_run_id: runId }),
     onSuccess: () => {
-      setPreview(null);
+      setPreviewId(null);
       refresh();
     },
   });
@@ -409,9 +436,13 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
           <Button
             variant={rule.approved ? "secondary" : "primary"}
             onClick={() => runPreview.mutate()}
-            disabled={runPreview.isPending}
+            disabled={runPreview.isPending || searching}
           >
-            {runPreview.isPending ? <LoaderCircle className="animate-spin" /> : <Eye />}
+            {runPreview.isPending || searching ? (
+              <LoaderCircle className="animate-spin" />
+            ) : (
+              <Eye />
+            )}
             Preview
           </Button>
           {rule.approved && (
@@ -441,7 +472,19 @@ function ApprovalPanel({ rule }: { rule: RuleDetail }) {
             .
           </p>
         )}
-        {showPreview && (
+        {searching && (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <LoaderCircle className="size-4 animate-spin" />
+            Searching Gmail… {formatNumber(preview.matched)} emails so far. A broad rule can take a
+            few minutes.
+          </p>
+        )}
+        {preview?.status === "error" && (
+          <p role="alert" className="text-sm text-danger">
+            The preview failed: {preview.error}
+          </p>
+        )}
+        {showPreview && preview.status === "preview" && (
           <div className="flex flex-col gap-3 rounded-lg border p-4">
             <p className="text-sm">
               <span className="text-lg font-semibold tabular-nums">
@@ -620,10 +663,12 @@ export function RuleEditorPage() {
   let body: ReactNode = <LoaderCircle className="size-6 animate-spin text-muted-foreground" />;
   if (isNew && (!params.has("template") || templates.data)) {
     const template = templates.data?.find((t) => t.id === params.get("template"));
-    const sender = params.get("sender");
+    const senders = params.getAll("sender");
+    const sender = senders.length === 1 ? senders[0] : null;
     const ai = params.get("ai");
     const initial = structuredClone(template?.definition ?? emptyDefinition());
-    if (sender) initial.conditions.senders = [sender];
+    if (senders.length) initial.conditions.senders = senders;
+    if (params.get("action") === "keep") initial.actions = ["keep"];
     if (ai) initial.conditions.ai_category = ai;
     if (draft) {
       initial.conditions = { ...initial.conditions, ...draft.conditions };
@@ -636,14 +681,32 @@ export function RuleEditorPage() {
         initialName={
           draft?.name ??
           template?.name ??
-          (sender ? `Mail from ${sender}` : ai ? `AI category: ${params.get("ai_name") ?? ai}` : "")
+          (sender
+            ? `Mail from ${sender}`
+            : senders.length
+              ? `Mail from ${senders.length} senders`
+              : ai
+                ? `AI category: ${params.get("ai_name") ?? ai}`
+                : "")
         }
       />
     );
   } else if (rule.data) {
     body = (
       <div className="flex flex-col gap-6">
-        <ApprovalPanel rule={rule.data} />
+        {isKeep(rule.data) ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Keeps mail</CardTitle>
+              <CardDescription>
+                These senders&apos; mail is left as it is, on purpose. The rule never runs, so it
+                needs no preview or approval; it means they count as having a rule.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        ) : (
+          <ApprovalPanel rule={rule.data} />
+        )}
         <RuleForm
           key={rule.data.updated_at}
           initial={rule.data.definition}
