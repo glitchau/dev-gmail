@@ -17,6 +17,7 @@ from app.gmail import sync
 from app.gmail.client import GmailApiError
 from app.gmail.parse import unsubscribe_link
 from app.models import AuthSession, GmailAccount, Message, Unsubscribe
+from app.rules import coverage
 from app.security.sessions import audit, require_admin
 
 router = APIRouter(tags=["analysis"])
@@ -220,6 +221,69 @@ def senders(
 ) -> list[SenderRow]:
     """Who sends the most (or the biggest), with how much of it is still unread."""
     return _sender_rows(db, group, sort, q.strip(), limit)
+
+
+class UncoveredRow(BaseModel):
+    key: str
+    name: str
+    domain: str
+    count: int
+    bytes: int
+    unread_share: float
+    last_received: datetime
+
+
+class UncoveredOut(BaseModel):
+    senders: int  # everyone who sent mail (received, not sent by the owner)
+    covered: int  # of them, how many a rule names (address or domain)
+    total: int  # without a rule, matching the search
+    rows: list[UncoveredRow]
+
+
+@router.get("/analysis/senders/without-rule", response_model=UncoveredOut)
+def senders_without_rule(
+    _: Admin,
+    db: Db,
+    q: str = Query("", max_length=100),
+    sort: Literal["count", "bytes", "unread", "latest"] = "count",
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> UncoveredOut:
+    """Every sender should have a rule, even one that keeps their mail (D-041): those without."""
+    count = func.count()
+    unread = _sum(case((Message.is_unread, 1), else_=0))
+    rows = db.execute(
+        select(
+            Message.from_email, func.max(Message.from_name), func.max(Message.from_domain),
+            count, _sum(Message.size_bytes), unread, func.max(Message.received_at),
+        )
+        .where(Message.from_email != "", Message.is_sent.is_(False))
+        .group_by(Message.from_email)
+    ).all()  # fmt: skip
+    cover = coverage.of_rules(db)
+    left = [r for r in rows if not cover.covers(r[0], r[2] or "")]
+    needle = q.strip().lower()
+    if needle:
+        left = [r for r in left if needle in r[0] or needle in (r[1] or "").lower()]
+    key = {
+        "count": lambda r: r[3],
+        "bytes": lambda r: int(r[4]),
+        "unread": lambda r: int(r[5]),
+        "latest": lambda r: r[6].timestamp(),
+    }[sort]
+    left.sort(key=lambda r: (-key(r), r[0]))
+    return UncoveredOut(
+        senders=len(rows),
+        covered=len(rows) - sum(1 for r in rows if not cover.covers(r[0], r[2] or "")),
+        total=len(left),
+        rows=[
+            UncoveredRow(
+                key=k, name=name or "", domain=domain or "", count=n, bytes=int(b),
+                unread_share=round(int(u) / n, 3) if n else 0.0, last_received=last,
+            )
+            for k, name, domain, n, b, u, last in left[offset : offset + limit]
+        ],
+    )  # fmt: skip
 
 
 @router.get("/analysis/unsubscribe", response_model=list[SenderRow])

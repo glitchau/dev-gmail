@@ -169,3 +169,37 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
       and the Sent tab's two cards stack (checked at 375 px on every page and Analysis tab)
 - [x] Confirmation dialogs open as modals, centred in the screen with a backdrop, however far
       the page is scrolled (`frontend/src/components/ui/dialog.test.tsx`)
+
+## Rule previews in the background (done, 2026-11-18)
+
+- [x] A preview answers at once and searches Gmail in the background, showing its count as it
+      goes; approval waits for it to finish (D-039; `backend/tests/test_rules.py`
+      `test_a_preview_answers_at_once_and_approval_waits_for_it`,
+      `test_a_preview_saves_its_count_as_it_searches`,
+      `test_google_refusing_gives_a_clear_message`, frontend `rule-editor.test.tsx`
+      "shows the count while a preview searches Gmail, then the sample")
+
+## "All except" for a sender (done, 2026-11-18)
+
+- [x] Senders tab: bin or archive all of a sender's mail except chosen Gmail tabs, AI
+      categories or a date range (D-040; `backend/tests/test_except.py`
+      `test_keep_a_gmail_tab`, `test_keep_ai_categories_and_what_isnt_sorted_yet`,
+      `test_keep_a_date_range`, `test_bin_all_except_and_record_what_was_kept`,
+      `test_the_breakdown_of_a_senders_mail`,
+      `test_keep_needs_a_sender_and_something_to_keep`, frontend `except-dialog.test.tsx`)
+- Looked at in a browser with made-up data (desktop and phone; Senders only, not Domains or
+  Unsubscribe)
+
+## A rule for every sender (done, 2026-11-18)
+
+- [x] Keep (do nothing) rules: no approval needed, never run (D-041; `backend/tests/
+      test_coverage.py` `test_a_keep_rule_needs_no_approval_and_never_runs`)
+- [x] Analysis › No rule: coverage and the senders without a rule, by address or domain
+      (`test_senders_without_a_rule`, `test_coverage_by_address_domain_and_subdomain`)
+- [x] Give ticked senders a new rule, add them to a rule, or Keep them in one click
+      (`test_keep_in_one_click_fills_one_keep_rule`,
+      `test_adding_senders_to_a_rule_needs_a_new_approval`,
+      `test_a_rule_that_acts_has_at_most_100_senders`, frontend `analysis-norule.test.tsx`)
+- [x] Rules page as a searchable table with a state filter (frontend `analysis-norule.test.tsx`
+      "searches names, senders and actions, and filters by state")
+- Looked at in a browser with made-up data (desktop and phone)

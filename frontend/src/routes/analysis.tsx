@@ -6,6 +6,7 @@ import {
   MailX,
   Paperclip,
   Search,
+  ListFilter,
   Trash2,
   Workflow,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import { Link, useNavigate } from "react-router";
 import { useState } from "react";
 
 import { ActionDialog } from "@/components/action-dialog";
+import { ExceptDialog } from "@/components/except-dialog";
 import { Bar, BarList } from "@/components/bars";
 import { NeedsGmail } from "@/components/needs-gmail";
 import {
@@ -34,8 +36,9 @@ import {
   type SenderRow,
   type Summary,
 } from "@/lib/api";
-import { draftFrom, mailLink, type Idea } from "@/lib/mail";
+import { draftFrom, mailLink, type Idea, type Keep } from "@/lib/mail";
 import { ChartsTab } from "./analysis-charts";
+import { NoRuleTab } from "./analysis-norule";
 import { SentTab } from "./analysis-sent";
 
 type CategoryDetail = {
@@ -57,9 +60,18 @@ import {
 } from "@/lib/utils";
 
 type Tab =
-  "senders" | "domains" | "space" | "charts" | "largest" | "unsubscribe" | "categories" | "sent";
+  | "senders"
+  | "no-rule"
+  | "domains"
+  | "space"
+  | "charts"
+  | "largest"
+  | "unsubscribe"
+  | "categories"
+  | "sent";
 const TABS: { id: Tab; label: string }[] = [
   { id: "senders", label: "Senders" },
+  { id: "no-rule", label: "No rule" },
   { id: "domains", label: "Domains" },
   { id: "space", label: "Space" },
   { id: "charts", label: "Charts" },
@@ -343,10 +355,13 @@ function SenderTable({
   rows,
   group,
   onAct,
+  onExcept,
 }: {
   rows: SenderRow[];
   group: "sender" | "domain";
   onAct?: (row: SenderRow, group: "sender" | "domain") => void;
+  /** "All except" (D-040): only on the Senders tab. */
+  onExcept?: (row: SenderRow) => void;
 }) {
   if (rows.length === 0) return <p className="p-5 text-sm text-muted-foreground">Nothing here.</p>;
   return (
@@ -434,6 +449,17 @@ function SenderTable({
                       All their mail…
                     </Button>
                   )}
+                  {onExcept && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onExcept(row)}
+                      aria-label={`Choose what to keep from ${row.key}, then act on the rest`}
+                    >
+                      <ListFilter />
+                      All except…
+                    </Button>
+                  )}
                 </div>
               </td>
             </tr>
@@ -447,9 +473,11 @@ function SenderTable({
 function SendersTab({
   group,
   onAct,
+  onExcept,
 }: {
   group: "sender" | "domain";
   onAct: (row: SenderRow, group: "sender" | "domain") => void;
+  onExcept?: (row: SenderRow) => void;
 }) {
   const [sort, setSort] = useState<"count" | "bytes" | "unread">("count");
   const [search, setSearch] = useState("");
@@ -495,7 +523,7 @@ function SendersTab({
         </div>
       </div>
       {rows.data ? (
-        <SenderTable rows={rows.data} group={group} onAct={onAct} />
+        <SenderTable rows={rows.data} group={group} onAct={onAct} onExcept={onExcept} />
       ) : (
         <LoaderCircle className="m-5 size-5 animate-spin text-muted-foreground" />
       )}
@@ -662,7 +690,13 @@ function UnsubscribeTab({
 
 export function AnalysisPage() {
   const [tab, setTab] = useState<Tab>("senders");
-  const [acting, setActing] = useState<{ row: SenderRow; group: "sender" | "domain" } | null>(null);
+  const [acting, setActing] = useState<{
+    row: SenderRow;
+    group: "sender" | "domain";
+    keep?: Keep;
+    keepText?: string;
+  } | null>(null);
+  const [excepting, setExcepting] = useState<SenderRow | null>(null);
   const onAct = (row: SenderRow, group: "sender" | "domain") => setActing({ row, group });
 
   return (
@@ -701,7 +735,8 @@ export function AnalysisPage() {
           ))}
         </div>
         <div role="tabpanel">
-          {tab === "senders" && <SendersTab group="sender" onAct={onAct} />}
+          {tab === "senders" && <SendersTab group="sender" onAct={onAct} onExcept={setExcepting} />}
+          {tab === "no-rule" && <NoRuleTab />}
           {tab === "domains" && <SendersTab group="domain" onAct={onAct} />}
           {tab === "space" && <SpaceTab />}
           {tab === "charts" && <ChartsTab />}
@@ -710,17 +745,31 @@ export function AnalysisPage() {
           {tab === "categories" && <CategoriesTab />}
           {tab === "sent" && <SentTab />}
         </div>
+        <ExceptDialog
+          key={excepting ? `except-${excepting.key}` : "except-closed"}
+          sender={excepting?.key ?? null}
+          onClose={() => setExcepting(null)}
+          onContinue={(keep, keepText) => {
+            if (excepting) setActing({ row: excepting, group: "sender", keep, keepText });
+            setExcepting(null);
+          }}
+        />
         <ActionDialog
-          key={acting ? `${acting.group}-${acting.row.key}` : "closed"}
+          key={acting ? `${acting.group}-${acting.row.key}-${acting.keepText ?? ""}` : "closed"}
           selection={
             acting
               ? acting.group === "sender"
-                ? { sender: acting.row.key }
+                ? acting.keep
+                  ? { sender: acting.row.key, keep: acting.keep }
+                  : { sender: acting.row.key }
                 : { domain: acting.row.key }
               : null
           }
           title={
-            acting ? `All mail from ${acting.group === "domain" ? "@" : ""}${acting.row.key}` : ""
+            acting
+              ? `All mail from ${acting.group === "domain" ? "@" : ""}${acting.row.key}` +
+                (acting.keepText ? `, except ${acting.keepText}` : "")
+              : ""
           }
           onClose={() => setActing(null)}
         />

@@ -126,7 +126,16 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   `-is:important` (unless allowed), and for label / read / Inbox actions only mail with work
   left. Gmail evaluates it, bodies included, so the app never downloads a body for a rule.
 - **Preview:** lists the ids the search matches and the newest 25 as a sample (`rule_runs`
-  with trigger `preview`). Changes nothing.
+  with trigger `preview`). Changes nothing. It runs in a background thread (D-039): the request
+  returns the run as `previewing`, the count is saved every 500 ids, and the editor polls
+  `GET /rules/runs/{id}` until it is `preview` (or `error`). Approval needs a finished one.
+- **Keep rules and coverage (D-041):** the action `keep` (alone) does nothing: such a rule is
+  approved when saved, never queued, scheduled or run, and may name 500 senders (rules that act:
+  100). Every sender should have a rule: `app/rules/coverage.py` says a rule covers a sender
+  when it names the address, or the domain (`@shop.example` or `shop.example`, subdomains
+  too), whatever the rule's state. `GET /analysis/senders/without-rule` lists the rest;
+  `POST /rules/{id}/senders` adds senders (a rule that acts then needs approving again);
+  `POST /rules/keep` puts senders in the first Keep rule with room, or a new one.
 - **Approval:** `POST /rules/{id}/approve` with a preview of the same definition hash, under an
   hour old. Editing what the rule does clears it.
 - **Run:** search again → over 500 (or over the confirmed size) → stop as `needs_approval` →
@@ -215,7 +224,9 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   by `mime.scan`, shown by `render.html_document`; nothing else downloads a body.
 - **Actions:** a selection (ids, threads, sender, domain or a Mail filter) resolves to ids from
   the synced metadata; `/mail/actions/preview` gives the count, `/mail/actions` needs the same
-  count and starts the job.
+  count and starts the job. A sender selection may carry `keep` ("All except", D-040: Gmail
+  tabs, AI categories, not categorised yet, a date range; an email matching any is left out);
+  `/analysis/sender-breakdown` gives the counts the dialog shows.
 - **Charts** read only `messages` and `classifications`; days and weeks use the browser's
   time zone (`tz`, an IANA name, checked).
 

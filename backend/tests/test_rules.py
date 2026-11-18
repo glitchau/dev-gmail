@@ -1,5 +1,7 @@
 """Rules (phase 3): the Gmail search, preview and approval, runs, the cap, the daily run."""
 
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import pyotp
@@ -7,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app import tasks
 from app.api import rules as rules_api
 from app.db import get_sessionmaker
 from app.gmail import oauth, sync
@@ -389,6 +392,61 @@ def test_a_failed_run_is_recorded(client, signed_in, mailbox):
     assert failed.status == "error" and "Gmail is down" in failed.error
 
 
+def test_a_preview_saves_its_count_as_it_searches(client, signed_in, mailbox, monkeypatch):
+    """D-039: the running total is saved while Gmail's search is read, page by page."""
+    rule = create(client, signed_in)
+    monkeypatch.setattr(engine, "PREVIEW_SAVE_EVERY", 1)
+    seen = []
+    list_ids = mailbox.list_ids
+
+    def list_and_look(query=None):
+        for message_id in list_ids(query):
+            yield message_id
+            with get_sessionmaker()() as db:
+                run = db.scalars(select(RuleRun).order_by(RuleRun.id.desc())).first()
+                seen.append((run.status, run.matched))
+
+    monkeypatch.setattr(mailbox, "list_ids", list_and_look)
+    preview = client.post(f"/api/rules/{rule['id']}/preview", headers=signed_in).json()
+    assert preview["status"] == "preview" and preview["matched"] == 2
+    assert seen == [("previewing", 1), ("previewing", 2)]
+
+
+def test_a_preview_answers_at_once_and_approval_waits_for_it(
+    client, signed_in, mailbox, monkeypatch
+):
+    """A broad search can take minutes: the request must not wait for it (nginx stops at 60 s)."""
+    rule = create(client, signed_in)
+    monkeypatch.setattr(tasks, "INLINE", False)
+    gate = threading.Event()
+    list_ids = mailbox.list_ids
+
+    def slow(query=None):
+        assert gate.wait(10)
+        yield from list_ids(query)
+
+    monkeypatch.setattr(mailbox, "list_ids", slow)
+    started = client.post(f"/api/rules/{rule['id']}/preview", headers=signed_in).json()
+    assert started["status"] == "previewing" and started["items"] == []
+    early = client.post(
+        f"/api/rules/{rule['id']}/approve", json={"preview_run_id": started["id"]},
+        headers=signed_in,
+    )  # fmt: skip
+    assert early.status_code == 409 and "Wait" in early.json()["detail"]
+    gate.set()
+    for _ in range(100):
+        done = client.get(f"/api/rules/runs/{started['id']}").json()
+        if done["status"] != "previewing":
+            break
+        time.sleep(0.05)
+    assert done["status"] == "preview" and done["matched"] == 2 and len(done["items"]) == 2
+    approved = client.post(
+        f"/api/rules/{rule['id']}/approve", json={"preview_run_id": started["id"]},
+        headers=signed_in,
+    )  # fmt: skip
+    assert approved.status_code == 200
+
+
 def test_google_refusing_gives_a_clear_message(client, signed_in, mailbox):
     rule = create(client, signed_in)
 
@@ -397,9 +455,10 @@ def test_google_refusing_gives_a_clear_message(client, signed_in, mailbox):
 
     mailbox.list_ids = refused
     response = client.post(f"/api/rules/{rule['id']}/preview", headers=signed_in)
-    assert response.status_code == 502
-    assert "invalid_grant" in response.json()["detail"]
-    assert "connect Gmail again" in response.json()["detail"]
+    assert response.status_code == 200  # previews run in the background and record why (D-039)
+    preview = response.json()
+    assert preview["status"] == "error" and "invalid_grant" in preview["error"]
+    assert "connect Gmail again" in preview["error"]
 
 
 def test_templates_are_valid(client, signed_in):

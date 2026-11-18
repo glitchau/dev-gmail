@@ -11,7 +11,7 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
   activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
   and rule ideas), then background jobs with Stop, the Stats page, one task queue, sync
   frequency in Settings, pausing the AI categories, rule run progress and the analysis of
-  sent mail (D-032 to D-038). Next work is whatever
+  sent mail, rule previews in the background, "All except" for a sender, and a rule for every sender (D-032 to D-041). Next work is whatever
   the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
@@ -57,7 +57,8 @@ All checks pass before a commit. Tests without a local database: start a throwaw
   goes only through `app/unsubscribe.py` (https, public addresses, no redirects; D-024).
 - **Gmail:** scope `gmail.modify` only. Deleting is always `trash` (move to Bin), never
   `messages.delete` (D-004). Sync metadata, not bodies, unless a feature needs the body.
-- **Rules never act without a preview and approval** of their exact definition (D-006,
+- **Rules never act without a preview and approval** (a Keep rule never acts, so needs
+  neither, D-041) of their exact definition (D-006,
   D-014), never on starred mail, and never on more than 500 emails without asking. Every
   run is logged in `rule_runs` / `rule_run_items` and `audit_events`. Rules match with
   Gmail's search (D-013): extend `app/rules/definition.py` and `tests/fake_gmail.py`
@@ -71,6 +72,9 @@ All checks pass before a commit. Tests without a local database: start a throwaw
 - **Email HTML is shown only through `/api/archive/messages/{id}/html` or
   `/api/mail/{id}/html`** with the strict CSP of `app/archive/render.py` and in the sandboxed
   `<iframe>` (D-018, D-027). Attachments are always downloads, never shown.
+- **Nothing slow runs inside a request** (nginx stops waiting at 60 s): Gmail searches and
+  loops over many emails run in the queue or, for rule previews, a background thread the page
+  polls (D-039).
 - **Acting on mail outside rules goes through `app/mail/actions.py`** (one background job, a
   preview count the confirmation must match, starred left alone unless picked; D-028). Never
   a synchronous loop over many emails in a request: nginx cuts requests at 60 s.
