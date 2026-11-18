@@ -28,8 +28,14 @@ def message(
     attachment: bool = False,
     one_click: bool = False,
     text: str = "",
+    to: str | None = None,
+    cc: str | None = None,
 ) -> dict:
     headers = [{"name": "From", "value": sender}, {"name": "Subject", "value": subject}]
+    if to:
+        headers.append({"name": "To", "value": to})
+    if cc:
+        headers.append({"name": "Cc", "value": cc})
     if unsubscribe:
         headers.append({"name": "List-Unsubscribe", "value": unsubscribe})
     if one_click:

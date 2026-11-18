@@ -3,7 +3,7 @@
 import re
 from datetime import UTC, datetime
 from email.header import decode_header, make_header
-from email.utils import parseaddr
+from email.utils import getaddresses, parseaddr
 
 EXCLUDED_LABELS = {"SPAM", "TRASH"}
 CATEGORIES = {
@@ -23,6 +23,22 @@ def _decode(value: str) -> str:
         return value
 
 
+MAX_RECIPIENTS = 100
+
+
+def recipients_of(headers: dict[str, str]) -> list[str]:
+    """To, Cc and Bcc addresses, lower case, each once, in order (at most MAX_RECIPIENTS)."""
+    values = [headers[k] for k in ("to", "cc", "bcc") if headers.get(k)]
+    out: list[str] = []
+    for _, address in getaddresses(values):
+        address = address.strip().lower()[:320]
+        if "@" in address and address not in out:
+            out.append(address)
+        if len(out) >= MAX_RECIPIENTS:
+            break
+    return out
+
+
 def parse_metadata(message: dict, attachment_ids: set[str] | None = None) -> dict | None:
     """The row's fields, or None when the message is in Spam or the Bin (D-010)."""
     labels: list[str] = message.get("labelIds", [])
@@ -38,6 +54,7 @@ def parse_metadata(message: dict, attachment_ids: set[str] | None = None) -> dic
         has_attachments = message["id"] in attachment_ids
     else:
         has_attachments = payload.get("mimeType", "") == "multipart/mixed"
+    recipients = recipients_of(headers)
     return {
         "gmail_id": message["id"],
         "thread_id": message.get("threadId", message["id"]),
@@ -54,6 +71,9 @@ def parse_metadata(message: dict, attachment_ids: set[str] | None = None) -> dic
         "is_important": "IMPORTANT" in labels,
         "has_attachments": has_attachments,
         "list_unsubscribe": headers.get("list-unsubscribe") or None,
+        "is_sent": "SENT" in labels,
+        "recipients": recipients,
+        "recipient_domains": list(dict.fromkeys(r.rsplit("@", 1)[1] for r in recipients)),
     }
 
 

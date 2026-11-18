@@ -24,7 +24,9 @@ from app.gmail import oauth
 
 BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 UPLOAD_BASE = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
-METADATA_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe", "List-Unsubscribe-Post"]
+METADATA_HEADERS = [
+    "From", "To", "Cc", "Bcc", "Subject", "Date", "List-Unsubscribe", "List-Unsubscribe-Post",
+]  # fmt: skip
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 RATE_LIMIT_REASONS = (
     "rateLimitExceeded",

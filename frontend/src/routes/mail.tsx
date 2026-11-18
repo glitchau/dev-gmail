@@ -23,6 +23,7 @@ import { api } from "@/lib/api";
 import { useCategories } from "@/lib/categories";
 import {
   filtersFrom,
+  toText,
   useMailLabels,
   type MailPage as Page,
   type MailRow,
@@ -35,7 +36,10 @@ const CHIP_LABEL: Record<string, string> = {
   sender: "From",
   domain: "Domain",
   subject: "Subject has",
+  to: "To",
+  to_domain: "To domain",
 };
+const CHIP_KEYS = ["sender", "domain", "to", "to_domain", "subject"] as const;
 
 /** yyyy-mm-dd in this browser's day <-> the ISO moment the API filters on. */
 function toDay(iso: string | null): string {
@@ -78,7 +82,9 @@ function Row({
   onToggle,
   aiName,
   threads,
+  toFirst,
 }: {
+  toFirst: string;
   row: MailRow;
   checked: boolean;
   onToggle: () => void;
@@ -109,7 +115,11 @@ function Row({
         {row.is_starred && (
           <Star className="mr-1 inline size-3.5 text-warning" aria-label="Starred" />
         )}
-        {row.from_name || row.from_email}
+        {row.is_sent ? (
+          <span title={row.recipients.join(", ")}>{toText(row.recipients, toFirst)}</span>
+        ) : (
+          row.from_name || row.from_email
+        )}
       </td>
       <td className="max-w-[28rem] px-2 py-2">
         <Link
@@ -270,6 +280,11 @@ export function MailPage() {
               ))}
             </select>
             <YesNo
+              label="Sent by you"
+              value={filters.sent ?? null}
+              onChange={(v) => update({ sent: v || null })}
+            />
+            <YesNo
               label="Unread"
               value={filters.unread ?? null}
               onChange={(v) => update({ unread: v || null })}
@@ -311,26 +326,24 @@ export function MailPage() {
               />
             </label>
           </div>
-          {(["sender", "domain", "subject"] as const).some((k) => filters[k]) && (
+          {CHIP_KEYS.some((k) => filters[k]) && (
             <div className="flex flex-wrap gap-2 px-4 pb-3">
-              {(["sender", "domain", "subject"] as const)
-                .filter((k) => filters[k])
-                .map((k) => (
-                  <span
-                    key={k}
-                    className="inline-flex items-center gap-1 rounded-full border bg-card py-0.5 pr-1 pl-3 text-sm"
+              {CHIP_KEYS.filter((k) => filters[k]).map((k) => (
+                <span
+                  key={k}
+                  className="inline-flex items-center gap-1 rounded-full border bg-card py-0.5 pr-1 pl-3 text-sm"
+                >
+                  {CHIP_LABEL[k]}: {filters[k]}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${CHIP_LABEL[k]} filter`}
+                    className="rounded-full p-1 text-muted-foreground hover:text-foreground"
+                    onClick={() => update({ [k]: null })}
                   >
-                    {CHIP_LABEL[k]}: {filters[k]}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${CHIP_LABEL[k]} filter`}
-                      className="rounded-full p-1 text-muted-foreground hover:text-foreground"
-                      onClick={() => update({ [k]: null })}
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </span>
-                ))}
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
             </div>
           )}
 
@@ -476,6 +489,7 @@ export function MailPage() {
                       key={keyOf(row)}
                       row={row}
                       threads={threads}
+                      toFirst={filters.to ?? (filters.to_domain ? `@${filters.to_domain}` : "")}
                       checked={allMatching || picked.has(keyOf(row))}
                       aiName={
                         row.ai_category

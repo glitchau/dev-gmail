@@ -10,7 +10,8 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
 - Status: phases 1 to 6 done (foundation; Gmail connect, sync, analysis; rules and
   activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
   and rule ideas), then background jobs with Stop, the Stats page, one task queue, sync
-  frequency in Settings and pausing the AI categories (D-032 to D-036). Next work is whatever
+  frequency in Settings, pausing the AI categories, rule run progress and the analysis of
+  sent mail (D-032 to D-038). Next work is whatever
   the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).

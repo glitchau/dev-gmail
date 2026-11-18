@@ -445,3 +445,20 @@ entry: Date, Context, Options considered, Decision, Consequences.
   one-off actions do (D-028). The jobs list and header show its progress and time left. A run
   that was going when the app restarted is recorded as interrupted (what it did stays done)
   instead of showing "running" for ever.
+
+## D-038: Sent mail in the analysis
+- Date: 2026-11-18
+- Context: the owner wanted an analysis of the mail they sent, with opening, binning and
+  archiving it; they chose a Sent tab in Analysis with top recipients, sent by year and the
+  largest sent emails, and that the received views leave sent mail out.
+- Decision: sync also reads the To, Cc and Bcc headers. `messages` gains `is_sent` (Gmail's
+  SENT label, filled from the stored labels by migration 0009), `recipients` (addresses, lower
+  case, at most 100) and `recipient_domains`. Emails synced before 0009 have no recipients
+  (NULL): the next sync, incremental or a resumed full one, reads those sent emails again; the
+  Sent tab says how many are still waiting. Analysis › Sent: totals, people written to (To, Cc
+  and Bcc; an email to three people counts for each; the owner's own address left out), by
+  domain, by year, and the largest sent emails. Every row opens in the Mail page (new filters
+  `sent`, `to`, `to_domain`; sent rows show "To ...") and has Archive and Move to Bin through
+  the one-off action dialog (D-028: preview count, queue, starred left alone unless picked).
+  Senders, Domains and Unsubscribe count only received mail; the headline totals, Space, Charts
+  and Largest still cover everything.

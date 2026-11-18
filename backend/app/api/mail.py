@@ -55,6 +55,10 @@ class MailFilter(BaseModel):
     subject: str = Field("", max_length=200)
     sender: str = Field("", max_length=320)
     domain: str = Field("", max_length=255)
+    # Sent mail (D-038): sent by the owner, to an address (To, Cc or Bcc), to a domain.
+    sent: bool | None = None
+    to: str = Field("", max_length=320)
+    to_domain: str = Field("", max_length=255)
     category: GmailCategory | None = None
     ai: str = Field("", max_length=40)
     label: str = Field("", max_length=100)  # a label id (INBOX, Label_12...)
@@ -68,6 +72,8 @@ class MailFilter(BaseModel):
     def _clean(self) -> "MailFilter":
         self.sender = self.sender.strip().lower()
         self.domain = self.domain.strip().lower().lstrip("@")
+        self.to = self.to.strip().lower()
+        self.to_domain = self.to_domain.strip().lower().lstrip("@")
         for name in ("after", "before"):
             value = getattr(self, name)
             if value is not None and value.tzinfo is None:
@@ -80,6 +86,9 @@ def _filter_dep(
     subject: str = Query("", max_length=200),
     sender: str = Query("", max_length=320),
     domain: str = Query("", max_length=255),
+    sent: bool | None = None,
+    to: str = Query("", max_length=320),
+    to_domain: str = Query("", max_length=255),
     category: GmailCategory | None = None,
     ai: str = Query("", max_length=40),
     label: str = Query("", max_length=100),
@@ -90,7 +99,8 @@ def _filter_dep(
     before: datetime | None = None,
 ) -> MailFilter:
     return MailFilter(
-        q=q, subject=subject, sender=sender, domain=domain, category=category, ai=ai,
+        q=q, subject=subject, sender=sender, domain=domain, sent=sent, to=to,
+        to_domain=to_domain, category=category, ai=ai,
         label=label, unread=unread, starred=starred, attachments=attachments, after=after,
         before=before,
     )  # fmt: skip
@@ -115,6 +125,12 @@ def _where(query: Select, f: MailFilter, version: str) -> Select:
         query = query.where(Message.from_email == f.sender)
     if f.domain:
         query = query.where(Message.from_domain == f.domain)
+    if f.sent is not None:
+        query = query.where(Message.is_sent.is_(f.sent))
+    if f.to:
+        query = query.where(cast(Message.recipients, JSONB).contains([f.to]))
+    if f.to_domain:
+        query = query.where(cast(Message.recipient_domains, JSONB).contains([f.to_domain]))
     if f.category:
         query = query.where(Message.category == f.category)
     if f.ai:
@@ -154,6 +170,8 @@ class MailRow(BaseModel):
     category: str
     ai_category: str | None
     archived: bool
+    is_sent: bool = False
+    recipients: list[str] = []
     # Conversations: how many of the thread's emails match, and their size together.
     thread_count: int = 1
 
@@ -193,6 +211,8 @@ def _rows(db: Session, messages: list[Message], version: str) -> list[MailRow]:
             category=m.category,
             ai_category=ai.get(m.gmail_id),
             archived=m.gmail_id in archived,
+            is_sent=m.is_sent,
+            recipients=m.recipients or [],
         )
         for m in messages
     ]

@@ -76,6 +76,13 @@ def _fetch(
             db.commit()
 
 
+def _sent_without_recipients(db: Session) -> list[str]:
+    """Sent emails synced before recipients were kept (D-038): read again by the next sync."""
+    return list(
+        db.scalars(select(Message.gmail_id).where(Message.is_sent, Message.recipients.is_(None)))
+    )
+
+
 def full_sync(db: Session, account: GmailAccount, client: GmailClient) -> None:
     """Every message. Until a first full sync has finished (no historyId yet), it resumes: emails
     already stored by an earlier, interrupted attempt are not fetched again (D-015). A requested
@@ -90,7 +97,11 @@ def full_sync(db: Session, account: GmailAccount, client: GmailClient) -> None:
     stale = list(known - present)
     for start in range(0, len(stale), 1000):
         db.execute(delete(Message).where(Message.gmail_id.in_(stale[start : start + 1000])))
-    to_fetch = [i for i in ids if i not in known] if resuming else ids
+    if resuming:
+        again = set(_sent_without_recipients(db))
+        to_fetch = [i for i in ids if i not in known or i in again]
+    else:
+        to_fetch = ids
     account.sync_total = len(ids)
     account.sync_done = len(ids) - len(to_fetch)
     db.commit()
@@ -112,6 +123,7 @@ def incremental_sync(db: Session, account: GmailAccount, client: GmailClient) ->
                     changed.add(item["message"]["id"])
             for item in entry.get("messagesDeleted", []):
                 deleted.add(item["message"]["id"])
+    changed |= set(_sent_without_recipients(db))
     changed -= deleted
     if deleted:
         db.execute(delete(Message).where(Message.gmail_id.in_(list(deleted))))
