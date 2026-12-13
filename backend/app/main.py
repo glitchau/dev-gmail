@@ -40,6 +40,10 @@ CSP = (
     "base-uri 'none'; form-action 'self'; object-src 'none'"
 )
 
+# Plain HTML pages anyone can read (frontend/public/<name>.html): the app's home page, privacy
+# policy and terms, which Google's OAuth consent screen links to (D-044).
+PUBLIC_PAGES = frozenset({"about", "privacy", "terms"})
+
 
 class SecurityHeaders(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -124,6 +128,8 @@ def create_app() -> FastAPI:
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> Response:
         """Files from the built app, and index.html for every client-side route."""
+        if path in PUBLIC_PAGES and (dist / f"{path}.html").is_file():
+            return FileResponse(dist / f"{path}.html", headers={"Cache-Control": "no-cache"})
         candidate = (dist / path).resolve()
         if path and candidate.is_file() and dist.resolve() in candidate.parents:
             return FileResponse(candidate)

@@ -14,7 +14,7 @@ import {
 import { Dialog } from "@/components/ui/dialog";
 import { api, ApiError, type GmailStatus, type Queued } from "@/lib/api";
 import { queuedText } from "@/lib/jobs";
-import { useGmailStatus } from "@/lib/gmail";
+import { needsReconnect, useGmailStatus } from "@/lib/gmail";
 import { formatDateTime, formatInterval, formatNumber, formatWhen } from "@/lib/utils";
 
 function errorText(error: unknown): string {
@@ -44,6 +44,16 @@ export function SyncProgress({ status }: { status: GmailStatus }) {
           />
         </div>
       </div>
+    );
+  }
+  if (sync.state === "error" && needsReconnect(status)) {
+    return (
+      <p className="flex items-start gap-2 text-sm text-danger" role="alert">
+        <CircleAlert className="mt-0.5 size-4 shrink-0" />
+        Last sync failed: Google has ended this app&apos;s access to Gmail (its sign-in was revoked
+        or expired). Syncs and rules can&apos;t run until you press Reconnect Gmail in Settings;
+        your synced data is kept.
+      </p>
     );
   }
   if (sync.state === "error") {
@@ -208,6 +218,14 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
                 disabled={syncNow.isPending}
               >
                 Full re-sync
+              </Button>
+              <Button
+                variant={needsReconnect(data) ? "primary" : "ghost"}
+                onClick={() => connect.mutate()}
+                disabled={!data.configured || connect.isPending}
+              >
+                {connect.isPending ? <LoaderCircle className="animate-spin" /> : <Mail />}
+                Reconnect Gmail
               </Button>
               <Button variant="ghost" onClick={() => setConfirmDisconnect(true)} disabled={running}>
                 <Unplug />

@@ -294,6 +294,39 @@ def test_a_failed_sync_is_recorded(client, signed_in, mailbox, monkeypatch):
     assert status["state"] == "error" and "Gmail is down" in status["error"]
 
 
+def test_reconnecting_after_a_refused_sign_in_keeps_the_mailbox(
+    client, signed_in, mailbox, monkeypatch
+):
+    connect(mailbox, monkeypatch)
+    assert count_messages() == 5
+
+    def refused(history_id):
+        raise oauth.OAuthError("Google refused (400 invalid_grant).")
+
+    mailbox.history = refused
+    sync.start_sync("auto", background=False)
+    status = client.get("/api/gmail/status").json()
+    assert status["connected"] and "invalid_grant" in status["sync"]["error"]
+
+    # Reconnect Gmail: the same address replaces the token and keeps the synced metadata.
+    del mailbox.history
+    state = oauth_state(client, signed_in)
+    monkeypatch.setattr(
+        oauth, "exchange_code", lambda *a: {"refresh_token": "new-token", "scope": oauth.SCOPE}
+    )
+    monkeypatch.setattr("app.api.gmail.GmailClient", lambda token: mailbox)
+    client.cookies.clear()
+    back = client.get(
+        "/api/gmail/oauth/callback", params={"state": state, "code": "c"}, follow_redirects=False
+    )
+    assert back.headers["location"] == "/settings?gmail=connected"
+    with get_sessionmaker()() as db:
+        account = db.scalar(select(GmailAccount))
+        assert crypto.decrypt(account.refresh_token_enc) == "new-token"
+        assert account.sync_state == "idle"
+    assert count_messages() == 5
+
+
 def test_a_second_task_waits_in_the_queue(client, signed_in, mailbox, monkeypatch):
     connect(mailbox, monkeypatch)
     assert sync._running.acquire(blocking=False)  # something else is running

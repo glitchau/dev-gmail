@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/legal.css" />
+    <title>Mail Tidy</title>
+  </head>
+  <body>
+    <main>
+      <h1>Mail Tidy</h1>
+      <p class="updated">A private tool for one Gmail mailbox.</p>
+
+      <p>
+        Mail Tidy helps its owner understand and tidy their own Gmail mailbox. It is a private
+        website run by the owner of mattclout.dev for their own account only: there is no public
+        sign-up, and only the owner can sign in.
+      </p>
+
+      <h2>What it does</h2>
+      <ul>
+        <li>
+          Analyses the mailbox: who sends the most mail, which senders take the most space, and
+          which mail can be unsubscribed from.
+        </li>
+        <li>
+          Tidies it with rules the owner writes, previews and approves: move matching mail to the
+          Bin, archive it, or label it. Rules never act on starred mail.
+        </li>
+        <li>
+          Archives chosen emails, with their attachments, to the owner's own server before they are
+          removed from Gmail.
+        </li>
+      </ul>
+
+      <h2>How it uses Google</h2>
+      <p>
+        With the owner's permission, Mail Tidy uses the Gmail API with the
+        <code>gmail.modify</code> permission: it can read, label and move mail to the Bin. It never
+        deletes mail permanently. How Gmail data is used and protected is set out in the
+        <a href="/privacy">privacy policy</a>.
+      </p>
+
+      <nav>
+        <a href="/">Sign in</a>
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms of service</a>
+      </nav>
+    </main>
+  </body>
+</html>

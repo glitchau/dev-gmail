@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/legal.css" />
+    <title>Privacy policy · Mail Tidy</title>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy policy</h1>
+      <p class="updated">Mail Tidy · last updated 13 December 2026</p>
+
+      <p>
+        Mail Tidy (gmail.mattclout.dev) is a private website run by the owner of mattclout.dev to
+        manage their own Gmail mailbox. Only the owner can sign in, and the only Google account it
+        connects to is the owner's. This policy says what it does with Gmail data.
+      </p>
+
+      <h2>What Google data it accesses</h2>
+      <p>
+        When the owner connects their Gmail account, Mail Tidy asks Google for one permission,
+        <code>https://www.googleapis.com/auth/gmail.modify</code> (read, label and move mail to the
+        Bin). With it, Mail Tidy:
+      </p>
+      <ul>
+        <li>
+          reads each email's metadata (sender, recipients, subject, date, size, labels and the
+          unsubscribe header) to analyse the mailbox;
+        </li>
+        <li>
+          reads an email's content only when the owner opens it, archives it, or turns on automatic
+          categories;
+        </li>
+        <li>
+          labels emails, archives them, or moves them to the Bin, only through rules and actions the
+          owner previews and approves. It never deletes email permanently.
+        </li>
+      </ul>
+
+      <h2>How it is used</h2>
+      <p>
+        Gmail data is used only to show the owner their mailbox and to carry out what the owner asks
+        for. It is not used for advertising, not sold, not used to build profiles, and not used to
+        train AI models. Nobody but the owner reads it.
+      </p>
+
+      <h2>Where it is kept</h2>
+      <ul>
+        <li>
+          Email metadata is stored in the database on the owner's own server, used only by this
+          website.
+        </li>
+        <li>
+          Emails the owner chooses to archive are saved, with their attachments, as files on the
+          same server.
+        </li>
+        <li>
+          If automatic categories are turned on, the text of an email is sent to a program on the
+          owner's own computer, which suggests a category. The text is not stored there; only the
+          category is kept.
+        </li>
+        <li>
+          The sign-in Google gives the app (its refresh token) is stored encrypted. Short-lived
+          access tokens are kept only in memory.
+        </li>
+      </ul>
+      <p>
+        All traffic uses HTTPS. The website itself is protected by a password and a one-time code.
+      </p>
+
+      <h2>Sharing</h2>
+      <p>
+        Gmail data is not shared with anyone. It goes only between Google, the owner's server and
+        the owner's computer. The one exception is unsubscribing: when the owner presses Unsubscribe
+        for a sender, Mail Tidy sends that sender the standard one-click unsubscribe request the
+        sender asked for in its email.
+      </p>
+
+      <h2>Keeping and deleting it</h2>
+      <p>
+        Disconnecting Gmail in Mail Tidy's settings tells Google to end the app's access and deletes
+        the stored token and every email's metadata. Archived emails stay on the owner's server
+        until the owner deletes them. Access can also be removed at any time at
+        <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
+      </p>
+
+      <h2>Google API Services User Data Policy</h2>
+      <p>
+        Mail Tidy's use and transfer of information received from Google APIs adheres to the
+        <a href="https://developers.google.com/terms/api-services-user-data-policy"
+          >Google API Services User Data Policy</a
+        >, including the Limited Use requirements.
+      </p>
+
+      <h2>Changes and contact</h2>
+      <p>
+        This policy is updated when what the website does changes; the date above says when. For
+        questions, contact the owner through <a href="https://mattclout.dev">mattclout.dev</a>.
+      </p>
+
+      <nav>
+        <a href="/about">About Mail Tidy</a>
+        <a href="/terms">Terms of service</a>
+      </nav>
+    </main>
+  </body>
+</html>

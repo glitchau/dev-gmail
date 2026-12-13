@@ -19,7 +19,11 @@ Google's console changes its wording from time to time; the steps stay the same.
 3. **Data access / Scopes**: add `https://www.googleapis.com/auth/gmail.modify` (read, label and
    move mail to the Bin; it cannot delete permanently).
 4. **Audience / Test users**: add your Gmail address.
-5. **Publish the app** ("In production"). In "Testing", Google ends the app's access after 7
+5. **Branding**: application home page `https://gmail.mattclout.dev/about`, privacy policy
+   `https://gmail.mattclout.dev/privacy`, terms of service `https://gmail.mattclout.dev/terms`;
+   authorised domain `mattclout.dev`. (These pages are public; the app itself still needs a
+   sign-in.)
+6. **Publish the app** ("In production"). In "Testing", Google ends the app's access after 7
    days and you would have to connect again every week. Unverified is fine for an app only you
    use: when you connect, Google shows "Google hasn't verified this app"; choose **Advanced ›
    Go to dev-gmail (unsafe)** for your own app. Don't submit it for verification.
@@ -47,6 +51,11 @@ On your PC: in `.env` (leave `PUBLIC_URL` empty there). On the server: in the pr
 settings (docs/DEPLOY.md), then restart the app. Never commit them. Then **Settings › Gmail
 connection › Connect Gmail** in the app: Google asks you to choose the account and allow the
 Gmail permission; you come back to Settings, and the first sync starts.
+
+If a sync fails with "Google has ended this app's access" (`invalid_grant`: the access was
+removed, your Google password changed, or the app is back in "Testing"), press **Settings ›
+Gmail connection › Reconnect Gmail** and sign in with the same account. The synced data and
+rules are kept.
 
 ## Taking access away
 

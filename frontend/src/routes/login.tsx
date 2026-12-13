@@ -216,6 +216,18 @@ export function LoginPage({ initialStep = "password" }: { initialStep?: Step }) 
             Use a different account
           </Button>
         )}
+        {/* Plain pages served by the server (D-044), so full page loads, not router links. */}
+        <nav className="flex gap-4 text-xs text-muted-foreground">
+          <a href="/about" className="hover:text-foreground hover:underline">
+            About
+          </a>
+          <a href="/privacy" className="hover:text-foreground hover:underline">
+            Privacy
+          </a>
+          <a href="/terms" className="hover:text-foreground hover:underline">
+            Terms
+          </a>
+        </nav>
       </div>
     </div>
   );
