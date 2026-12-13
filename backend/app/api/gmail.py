@@ -18,6 +18,7 @@ from app.db import get_db
 from app.gmail import oauth, sync
 from app.gmail.client import GmailApiError, GmailClient
 from app.models import AuthSession, GmailAccount, Message, OAuthState, QueuedTask
+from app.rules import engine as rule_engine
 from app.security import crypto
 from app.security.sessions import audit, require_admin
 
@@ -52,6 +53,8 @@ class StatusOut(BaseModel):
     next_sync_at: datetime | None = None
     # A sync is waiting in the queue (D-034).
     sync_queued: bool = False
+    # How many rules a sync with the rules would run: enabled, approved, not Keep (D-046).
+    rules_to_run: int = 0
     sync: SyncOut | None = None
 
 
@@ -61,6 +64,8 @@ class StartOut(BaseModel):
 
 class SyncIn(BaseModel):
     full: bool = False
+    # Then run every approved rule, as the scheduled sync does (D-046).
+    run_rules: bool = False
 
 
 class SyncStartOut(BaseModel):
@@ -108,6 +113,7 @@ def get_status(db: Session) -> StatusOut:
         sync_interval_hours=interval,
         next_sync_at=preferences.next_sync_at(db, account),
         sync_queued=any(t.kind == "sync" for t in tasks.waiting(db)),
+        rules_to_run=len(rule_engine.runnable(db)),
         sync=SyncOut(
             state=account.sync_state,  # type: ignore[arg-type]
             kind=account.sync_kind,
@@ -232,9 +238,10 @@ def sync_now(body: SyncIn, request: Request, session: Admin, db: Db) -> SyncStar
     """Sync now, or as soon as the queue gets to it (D-034). One waiting sync at most."""
     if db.scalar(select(GmailAccount)) is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Connect Gmail first.")
-    task = tasks.enqueue_sync(db, full=body.full, run_rules=False,
+    task = tasks.enqueue_sync(db, full=body.full, run_rules=body.run_rules,
                               created_by=session.user.username)  # fmt: skip
-    audit(db, "gmail.sync_started", request, session.user.username, full=body.full)
+    audit(db, "gmail.sync_started", request, session.user.username, full=body.full,
+          run_rules=body.run_rules)  # fmt: skip
     db.commit()
     task_id = task.id
     tasks.kick()

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, LoaderCircle, Mail, RefreshCw, Unplug } from "lucide-react";
+import { CircleAlert, ListChecks, LoaderCircle, Mail, RefreshCw, Unplug } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -107,7 +107,7 @@ function SyncFrequency({ status }: { status: GmailStatus }) {
       </label>
       <p className="text-xs text-muted-foreground">
         {status.sync_interval_hours === 0
-          ? "Approved rules then run only when you press Run now."
+          ? "Approved rules then run only with Sync and run rules, or a rule's Run now."
           : "Approved rules run after each of these syncs."}
       </p>
       {save.isError && (
@@ -124,6 +124,9 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
   const queryClient = useQueryClient();
   const status = useGmailStatus();
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  // After Sync now, offer to run the rules once that sync is done (D-046): the last sync time
+  // when it was pressed, so the dialog opens when a newer sync has finished.
+  const [offerAfter, setOfferAfter] = useState<{ since: string | null } | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["gmail-status"] });
   const connect = useMutation({
@@ -131,7 +134,8 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
     onSuccess: ({ url }) => window.location.assign(url),
   });
   const syncNow = useMutation({
-    mutationFn: (full: boolean) => api.post<Queued & { started: boolean }>("/gmail/sync", { full }),
+    mutationFn: ({ full, runRules }: { full: boolean; runRules: boolean }) =>
+      api.post<Queued & { started: boolean }>("/gmail/sync", { full, run_rules: runRules }),
     onSettled: () => {
       void refresh();
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
@@ -148,6 +152,20 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
   const data = status.data;
   const running = data?.sync?.state === "running";
   const error = connect.error ?? syncNow.error ?? disconnect.error;
+  const rulesToRun = data?.rules_to_run ?? 0;
+  const offerOpen =
+    offerAfter !== null &&
+    rulesToRun > 0 &&
+    data?.sync?.state === "idle" &&
+    !data.sync_queued &&
+    data.sync.last_sync_at !== offerAfter.since;
+
+  const startSync = (full: boolean, runRules: boolean) => {
+    setOfferAfter(
+      runRules || rulesToRun === 0 ? null : { since: data?.sync?.last_sync_at ?? null },
+    );
+    syncNow.mutate({ full, runRules });
+  };
 
   return (
     <Card>
@@ -206,15 +224,24 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
-                onClick={() => syncNow.mutate(false)}
+                onClick={() => startSync(false, false)}
                 disabled={syncNow.isPending}
               >
                 <RefreshCw />
                 Sync now
               </Button>
               <Button
+                variant="secondary"
+                onClick={() => startSync(false, true)}
+                disabled={syncNow.isPending || rulesToRun === 0}
+                title={rulesToRun === 0 ? "No approved rules to run" : undefined}
+              >
+                <ListChecks />
+                Sync and run rules
+              </Button>
+              <Button
                 variant="ghost"
-                onClick={() => syncNow.mutate(true)}
+                onClick={() => startSync(true, false)}
                 disabled={syncNow.isPending}
               >
                 Full re-sync
@@ -240,6 +267,25 @@ export function GmailConnectionCard({ notice }: { notice?: { ok: boolean; text: 
           </p>
         )}
       </CardContent>
+
+      <Dialog open={offerOpen} onClose={() => setOfferAfter(null)} title="Sync finished">
+        <p className="text-sm text-muted-foreground">
+          Run your{" "}
+          {rulesToRun === 1 ? "approved rule" : `${formatNumber(rulesToRun)} approved rules`} now?
+          It syncs once more, then each rule acts on what matches, as after an automatic sync: never
+          on starred mail, and a rule matching more than 500 emails waits for your OK on the Rules
+          page.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setOfferAfter(null)}>
+            Not now
+          </Button>
+          <Button onClick={() => startSync(false, true)}>
+            <ListChecks />
+            Run the rules
+          </Button>
+        </div>
+      </Dialog>
 
       <Dialog
         open={confirmDisconnect}

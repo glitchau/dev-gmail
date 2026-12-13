@@ -92,6 +92,8 @@ export type GmailStatus = {
   sync_interval_choices: number[];
   next_sync_at: string | null;
   sync_queued: boolean;
+  /** Rules a sync with the rules would run: enabled, approved, not Keep (D-046). */
+  rules_to_run: number;
   sync: SyncState | null;
 };
 

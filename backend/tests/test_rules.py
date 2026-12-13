@@ -355,6 +355,24 @@ def test_daily_run_after_sync_runs_only_approved_enabled_rules(client, signed_in
     assert last_run(paused["id"]) is None
 
 
+def test_sync_and_run_rules_runs_the_approved_rules_as_manual(client, signed_in, mailbox):
+    approved = create(client, signed_in)
+    create(client, signed_in, {**JOBS, "name": "Not approved"})
+    assert client.get("/api/gmail/status").json()["rules_to_run"] == 0
+    preview_and_approve(client, signed_in, approved["id"])
+    assert client.get("/api/gmail/status").json()["rules_to_run"] == 1
+
+    # Sync now on its own leaves the rules alone (D-035).
+    client.post("/api/gmail/sync", json={}, headers=signed_in)
+    assert mailbox.trashed == [] and last_run(approved["id"]) is None
+
+    # Sync and run rules (D-046): the sync, then every approved rule, recorded as a manual run.
+    answer = client.post("/api/gmail/sync", json={"run_rules": True}, headers=signed_in)
+    assert answer.status_code == 202
+    assert sorted(mailbox.trashed) == ["old1", "old2"]
+    assert last_run(approved["id"]).trigger == "manual"
+
+
 def test_label_read_and_remove_from_inbox_then_nothing_left_to_do(client, signed_in, mailbox):
     body = {
         "name": "File old promotions",

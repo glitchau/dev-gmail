@@ -202,9 +202,45 @@ describe("Queue, sync frequency, AI pause and next rule run", () => {
     await userEvent.click(screen.getByRole("button", { name: /Sync now/ }));
     expect(sent).toEqual([
       { url: "/api/gmail/schedule", method: "PUT", body: { sync_interval_hours: 6 } },
-      { url: "/api/gmail/sync", method: "POST", body: { full: false } },
+      { url: "/api/gmail/sync", method: "POST", body: { full: false, run_rules: false } },
     ]);
     expect(await screen.findByText("Queued: 1 task ahead of it.")).toBeInTheDocument();
+  });
+
+  it("offers to run the rules once Sync now is done, and has Sync and run rules", async () => {
+    const sent: unknown[] = [];
+    let status = {
+      configured: true,
+      connected: true,
+      email: "o@gmail.com",
+      connected_at: null,
+      messages: 3,
+      sync_interval_hours: 24,
+      sync_interval_choices: [0, 24],
+      next_sync_at: null,
+      sync_queued: false,
+      rules_to_run: 2,
+      sync: { state: "idle", last_sync_at: "2026-11-18T00:00:00Z" },
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      if (String(input).endsWith("/gmail/sync")) {
+        sent.push(JSON.parse(String(init!.body)));
+        status = { ...status, sync: { state: "idle", last_sync_at: "2026-11-19T00:00:00Z" } };
+        return json({ started: true, queued: false, ahead: null }, 202);
+      }
+      return json(status);
+    });
+    wrap(<GmailConnectionCard />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    expect(await screen.findByText(/Run your 2 approved rules now\?/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Run the rules/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Sync and run rules/ }));
+    expect(sent).toEqual([
+      { full: false, run_rules: false },
+      { full: false, run_rules: true },
+      { full: false, run_rules: true },
+    ]);
+    expect(screen.queryByText(/approved rules now\?/)).not.toBeInTheDocument();
   });
 
   it("offers Reconnect Gmail when Google refused the stored sign-in", async () => {
