@@ -23,7 +23,8 @@ category. Decisions: D-021 to D-023.
 
 ## 1. Ollama and the model (once)
 
-Ollama is already installed for roll-stats' photo reading. Add the text model (about 4.7 GB):
+Install [Ollama](https://ollama.com/download) on the PC with the GPU (an NVIDIA card with 8 GB
+of memory, or Apple silicon, is plenty), then add the text model (about 4.7 GB):
 
 ```powershell
 ollama pull qwen2.5:7b
@@ -37,8 +38,8 @@ stops the old one; **Remove the key** turns the worker off.
 
 ## 3. The worker's settings
 
-In this repository on the PC (the backend set up as in [RUN_LOCALLY.md](RUN_LOCALLY.md):
-`backend\.venv` exists):
+In a clone of this repository on the PC, with [uv](https://docs.astral.sh/uv/) and Python 3.12
+(`cd backend; uv sync` makes `backend\.venv`; no database is needed on the PC). On Windows:
 
 ```powershell
 Copy-Item .env.worker.example .env.worker
@@ -49,7 +50,7 @@ scripts\worker.ps1 once         # one batch, to check: "Categorised 10 emails."
 `.env.worker` is git-ignored and never goes into the image. Other settings in it: the model,
 how many emails per request, how long to wait when there is nothing to do.
 
-## 4. Start it at sign-in
+## 4. Start it at sign-in (Windows)
 
 ```powershell
 scripts\worker.ps1 install      # the task 'Mail Tidy AI worker', started now and at every sign-in
@@ -61,6 +62,42 @@ It restarts by itself (up to 10 times, a minute apart) if it fails, and every 15
 task starts it again if it isn't running (say it was stopped from outside, which doesn't count
 as a failure; D-045). Run `install` again after updating, to register the task this way. Its
 log is `data\worker.log` (git-ignored).
+
+### On macOS or Linux
+
+The worker is plain Python; only `scripts/worker.ps1` is Windows-specific:
+
+```bash
+cp .env.worker.example .env.worker          # set MAILTIDY_SITE_URL and MAILTIDY_WORKER_KEY
+cd backend && uv sync
+uv run python -m app.worker --once          # one batch, to check
+```
+
+To keep it running, for example as a systemd user service on Linux
+(`~/.config/systemd/user/mail-tidy-worker.service`; use your clone's path and `which uv`):
+
+```ini
+[Unit]
+Description=Mail Tidy AI worker
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/mail-tidy/backend
+ExecStart=%h/.local/bin/uv run python -m app.worker
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user enable --now mail-tidy-worker
+journalctl --user -u mail-tidy-worker -f    # its log
+```
+
+On macOS, a launchd agent or simply leaving `uv run python -m app.worker` running in a terminal
+does the same.
 
 ## 5. Using it
 

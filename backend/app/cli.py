@@ -1,4 +1,5 @@
-"""One-off admin commands: `python -m app.cli <command>` (in production: `webhost.ps1 exec`).
+"""One-off admin commands: `python -m app.cli <command>` (in a container: `docker compose exec app
+python -m app.cli <command>`, or `docker exec` with the container's name).
 
 create-admin     the one admin account (asks for the username and password)
 reset-password   set a new password for the admin

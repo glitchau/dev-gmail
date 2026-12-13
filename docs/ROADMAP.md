@@ -237,3 +237,14 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
       `test_sync_and_run_rules_runs_the_approved_rules_as_manual`, frontend
       `queue-settings.test.tsx` "offers to run the rules once Sync now is done, and has Sync
       and run rules")
+
+## Ready for a public repository (done, 2026-12-13)
+
+- [x] MIT licence; README for people running their own copy
+- [x] docs/SELF_HOSTING.md with `compose.production.yaml` and `deploy/Caddyfile` (D-047; run on
+      the author's PC with `SITE_DOMAIN=localhost`: health, the pages, HTTP to HTTPS, and the
+      visitor's address through Caddy)
+- [x] Public pages describe the site they are served from, with `CONTACT_URL` (D-047;
+      `backend/tests/test_public_pages.py` `test_pages_name_this_site_and_its_contact`)
+- [x] No owner-specific addresses in code, examples or guides apart from DEPLOY.md's "The
+      author's server" and the decision history

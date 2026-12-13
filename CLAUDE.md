@@ -2,7 +2,8 @@
 
 A private website for the owner's one Gmail mailbox: analyse it, tidy it with rules (move to
 Bin, archive, label), and archive chosen emails with their attachments on the owner's server.
-Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev.
+Repository `glitchau/dev-gmail` (MIT; anyone may run their own copy: docs/SELF_HOSTING.md);
+the author's copy is deployed as https://gmail.mattclout.dev.
 
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Alembic, PostgreSQL; uv.
   Frontend: React 19 + TypeScript + Vite + Tailwind 4, TanStack Query, React Router, lucide icons.
@@ -11,7 +12,7 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
   activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
   and rule ideas), then background jobs with Stop, the Stats page, one task queue, sync
   frequency in Settings, pausing the AI categories, rule run progress and the analysis of
-  sent mail, rule previews in the background, "All except" for a sender, and a rule for every sender, kept senders in their Keep rule only, Reconnect Gmail, public privacy and terms pages, the PC worker restarting itself, Sync and run rules (D-032 to D-046). Next work is whatever
+  sent mail, rule previews in the background, "All except" for a sender, and a rule for every sender, kept senders in their Keep rule only, Reconnect Gmail, public privacy and terms pages, the PC worker restarting itself, Sync and run rules, ready for a public repository (D-032 to D-047). Next work is whatever
   the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
@@ -94,6 +95,9 @@ All checks pass before a commit. Tests without a local database: start a throwaw
   the theme's semantic colour tokens (`bg-card`, `text-muted-foreground`, `bg-primary`...),
   never raw palette colours, so dark and light stay consistent (D-008). No CDN assets.
 - Work on a branch and merge into `main` through a pull request; `main` is what gets deployed.
+- **Other people run their own copies** (D-047): no owner-specific addresses in code, examples
+  or guides (use `mail.example.com`); the public pages use `{{SITE}}` and `{{CONTACT}}`, filled
+  by `app/pages.py`; keep docs/SELF_HOSTING.md and `compose.production.yaml` working together.
 
 ## Hard rules
 

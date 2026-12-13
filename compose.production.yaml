@@ -1,0 +1,81 @@
+# Your own copy on a server: PostgreSQL, the app, and Caddy for HTTPS with automatic
+# Let's Encrypt certificates. Step by step: docs/SELF_HOSTING.md. In short, with .env set up:
+#   docker compose -f compose.production.yaml up -d --build
+#   docker compose -f compose.production.yaml exec app python -m app.cli create-admin
+# Needs in .env (besides the app's settings): SITE_DOMAIN and POSTGRES_PASSWORD.
+name: mail-tidy
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gmail
+      POSTGRES_USER: gmail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (letters and digits)}
+    volumes:
+      - db:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gmail -d gmail"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    image: mail-tidy:production
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # These win over .env, so a .env copied from .env.example can't turn production off.
+      APP_ENV: production
+      SESSION_COOKIE_SECURE: "true"
+      DATABASE_URL: postgresql://gmail:${POSTGRES_PASSWORD}@db:5432/gmail
+      APP_HOST: 0.0.0.0
+      PORT: "8000"
+      PUBLIC_URL: https://${SITE_DOMAIN:?Set SITE_DOMAIN in .env, e.g. mail.example.com}
+      # Only Caddy (its fixed address below) may say who the visitor is (sign-in lockout, audit).
+      TRUSTED_PROXIES: 172.30.80.2
+    volumes:
+      - data:/data
+    networks:
+      internal:
+      web:
+        ipv4_address: 172.30.80.3
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      web:
+        ipv4_address: 172.30.80.2
+    depends_on:
+      - app
+
+networks:
+  internal:
+  web:
+    # Fixed so the app can trust Caddy's address. Change both addresses above if this range is
+    # already used on your server.
+    ipam:
+      config:
+        - subnet: 172.30.80.0/24
+
+volumes:
+  db: # the database: back it up (docs/SELF_HOSTING.md)
+  data: # the archive of emails: back it up
+  caddy_data: # certificates
+  caddy_config:

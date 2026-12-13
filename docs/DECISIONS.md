@@ -564,3 +564,21 @@ entry: Date, Context, Options considered, Decision, Consequences.
   rules to run, a dialog asks "Run the rules" or "Not now". The cap, approvals and starred mail
   rules are unchanged. `/api/gmail/status` gives `rules_to_run`; with none, the button is off
   and no dialog shows.
+
+## D-047: Ready for a public repository: MIT, self-hosting guide, pages that describe each copy
+- Date: 2026-12-13
+- Context: the owner may make the repository public, for anyone to run (and sell) their own
+  copy. The code held no secrets, but the docs assumed the owner's PC and server, and the
+  public pages, the app's footer and the worker's example settings named the owner's site, so
+  a copy run unchanged would have claimed to be it.
+- Decision: MIT licence. docs/SELF_HOSTING.md takes a stranger from a domain and a Linux server
+  to a working copy with `compose.production.yaml` (PostgreSQL, the app, Caddy for automatic
+  HTTPS; Caddy on a fixed address that is the only `TRUSTED_PROXIES` entry; production settings
+  pinned in the compose file so a `.env` copied from `.env.example` can't undo them). The
+  public pages are templates filled by `app/pages.py`: `{{SITE}}` from `PUBLIC_URL` (else the
+  request's host) and `{{CONTACT}}` from the new optional `CONTACT_URL` (`mailto:` or `https:`;
+  empty: the support address on Google's consent screen). The footer shows the browser's own
+  host. Examples and guides use `mail.example.com`; the AI worker guide covers macOS and Linux.
+- Consequences: the owner's site needs `CONTACT_URL` in its production settings to keep a
+  contact link on its public pages. The git history keeps the author's commit email and the old
+  docs; rewriting it is the owner's call.

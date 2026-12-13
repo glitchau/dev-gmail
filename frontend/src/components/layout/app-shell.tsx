@@ -55,7 +55,7 @@ export function AppShell() {
         <Brand className="px-2 pt-1" />
         <SideNav />
         <p className="mt-auto px-3 text-xs text-muted-foreground">
-          gmail.mattclout.dev · press <kbd className="font-mono">?</kbd> for shortcuts
+          {window.location.host} · press <kbd className="font-mono">?</kbd> for shortcuts
         </p>
       </aside>
 
