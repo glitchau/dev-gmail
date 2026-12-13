@@ -57,8 +57,10 @@ scripts\worker.ps1 status       # running? and the end of data\worker.log
 scripts\worker.ps1 remove       # stop it for good
 ```
 
-It restarts by itself (up to 10 times, a minute apart) if it stops. Its log is
-`data\worker.log` (git-ignored).
+It restarts by itself (up to 10 times, a minute apart) if it fails, and every 15 minutes the
+task starts it again if it isn't running (say it was stopped from outside, which doesn't count
+as a failure; D-045). Run `install` again after updating, to register the task this way. Its
+log is `data\worker.log` (git-ignored).
 
 ## 5. Using it
 
@@ -85,5 +87,5 @@ the PC needs changing, and it carries on by itself when the pause ends (D-036).
 |---|---|
 | `The site doesn't accept this key` in the log | Make a new key in Settings and put it in `.env.worker` |
 | `Can't reach the site or Ollama` | Is the PC online, and is Ollama running (taskbar icon; `curl.exe http://127.0.0.1:11434/api/tags`)? |
-| Settings says "Worker not seen lately" | `scripts\worker.ps1 status`; the PC may be asleep |
+| Settings says "Worker not seen lately" | `scripts\worker.ps1 status`; the PC may be asleep or signed out. A stopped worker comes back within 15 minutes; `Start-ScheduledTask 'Mail Tidy AI worker'` starts it now |
 | Categories look wrong | Sharpen the descriptions in Settings (that re-categorises), or raise the rule's floor |

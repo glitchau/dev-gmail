@@ -4,7 +4,8 @@
     run it once, or remove it.
 .DESCRIPTION
     install   register the Windows task 'Mail Tidy AI worker' (starts at every sign-in, restarts
-              if it stops) and start it now; output in data\worker.log
+              if it fails, and every 15 minutes starts it if it isn't running, say after it was
+              stopped from outside) and start it now; output in data\worker.log
     once      categorise one batch in this window, to check the settings
     status    whether the task is registered and running, and the end of its log
     remove    stop and unregister the task
@@ -37,9 +38,12 @@ switch ($Action) {
         New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
         $cmd = "& '$python' -m app.worker *> '$log'"
         $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command `"$cmd`"" -WorkingDirectory $backend
-        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-        Register-ScheduledTask -TaskName $name -Action $taskAction -Trigger $trigger -Settings $settings -Description 'Categorises Mail Tidy emails with the local model (dev-gmail docs/AI_CATEGORIES.md)' -Force | Out-Null
+        $atLogOn = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+        # A stopped (not failed) worker isn't restarted by RestartCount: this brings it back. While
+        # it runs, the default MultipleInstances (IgnoreNew) makes the repeat do nothing.
+        $every15 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 15)
+        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $name -Action $taskAction -Trigger @($atLogOn, $every15) -Settings $settings -Description 'Categorises Mail Tidy emails with the local model (dev-gmail docs/AI_CATEGORIES.md)' -Force | Out-Null
         Start-ScheduledTask -TaskName $name
         Write-Host "Registered and started '$name'. Log: $log"
     }

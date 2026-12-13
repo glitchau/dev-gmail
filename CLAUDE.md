@@ -11,7 +11,7 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
   activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
   and rule ideas), then background jobs with Stop, the Stats page, one task queue, sync
   frequency in Settings, pausing the AI categories, rule run progress and the analysis of
-  sent mail, rule previews in the background, "All except" for a sender, and a rule for every sender, kept senders in their Keep rule only, Reconnect Gmail, public privacy and terms pages (D-032 to D-044). Next work is whatever
+  sent mail, rule previews in the background, "All except" for a sender, and a rule for every sender, kept senders in their Keep rule only, Reconnect Gmail, public privacy and terms pages, the PC worker restarting itself (D-032 to D-045). Next work is whatever
   the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).

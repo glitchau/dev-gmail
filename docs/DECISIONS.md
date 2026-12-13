@@ -542,3 +542,12 @@ entry: Date, Context, Options considered, Decision, Consequences.
   archived or categorised; the PC worker; unsubscribe; disconnect) and states the Limited Use
   of Google's API Services User Data Policy. The sign-in page links to them. Keep the privacy
   policy in step with what the app does with Gmail data, and update its date.
+
+## D-045: The PC worker starts itself again every 15 minutes
+- Date: 2026-12-13
+- Context: on 2026-12-12 the worker on the owner's PC was stopped from outside (exit
+  0xC000013A) without the PC restarting. The task's restart-on-failure doesn't cover a stopped
+  process, so it stayed off until the next sign-in and Settings said "Worker not seen lately".
+- Decision: `scripts\worker.ps1 install` adds a second trigger that repeats every 15 minutes,
+  with MultipleInstances IgnoreNew: it starts the worker when it isn't running and does nothing
+  while it is. At sign-in and restart-on-failure stay as they were.
