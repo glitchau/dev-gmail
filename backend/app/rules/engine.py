@@ -318,13 +318,21 @@ def _update_local(db: Session, rows: list[dict], add: list[str], remove: list[st
         message.is_unread = "UNREAD" in labels
 
 
-def run_scheduled(db: Session, client: GmailClient) -> list[RuleRun]:
-    """Every enabled, approved rule, after the daily sync (D-014). Each in its own run."""
-    runs = []
-    for rule in db.scalars(select(Rule).where(Rule.enabled).order_by(Rule.id)).all():
-        if rule.approved and (rule.definition or {}).get("actions") != ["keep"]:
-            runs.append(execute(db, rule, client, "schedule"))
-    return runs
+def runnable(db: Session) -> list[Rule]:
+    """The rules a sync runs after it: enabled, approved, and not Keep (D-041)."""
+    return [
+        rule
+        for rule in db.scalars(select(Rule).where(Rule.enabled).order_by(Rule.id)).all()
+        if rule.approved and (rule.definition or {}).get("actions") != ["keep"]
+    ]
+
+
+def run_scheduled(db: Session, client: GmailClient, trigger: str = "schedule") -> list[RuleRun]:
+    """Every runnable rule, after a sync (D-014, D-046). Each in its own run.
+
+    trigger: "schedule" after an automatic sync, "manual" after Sync and run rules.
+    """
+    return [execute(db, rule, client, trigger) for rule in runnable(db)]
 
 
 def reset_interrupted() -> None:

@@ -229,3 +229,11 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 
 - [x] The worker task starts the worker every 15 minutes if it isn't running (D-045; checked on
       the owner's PC: the task has the repeating trigger, and a stopped worker came back)
+
+## Sync and run rules (done, 2026-12-13)
+
+- [x] Sync and run rules in Settings, and a dialog after Sync now offering to run the rules
+      (D-046; `backend/tests/test_rules.py`
+      `test_sync_and_run_rules_runs_the_approved_rules_as_manual`, frontend
+      `queue-settings.test.tsx` "offers to run the rules once Sync now is done, and has Sync
+      and run rules")

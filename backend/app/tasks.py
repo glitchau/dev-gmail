@@ -151,12 +151,15 @@ def _run(task_id: int) -> None:
             return
         task.status, task.started_at = "running", _now()
         db.commit()
-        kind, params = task.kind, dict(task.params)
+        kind, params, created_by = task.kind, dict(task.params), task.created_by
     error = None
     try:
         if kind == "sync":
-            sync.run_sync("full" if params.get("full") else "auto",
-                          run_rules=bool(params.get("run_rules")))  # fmt: skip
+            sync.run_sync(
+                "full" if params.get("full") else "auto",
+                run_rules=bool(params.get("run_rules")),
+                rules_trigger="schedule" if created_by == "schedule" else "manual",
+            )
         elif kind == "action":
             from app.mail import actions  # noqa: PLC0415 - avoids an import cycle
 

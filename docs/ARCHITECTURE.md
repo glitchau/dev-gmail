@@ -147,7 +147,9 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   missing) → record each email → update local metadata → audit `rule.run`.
 - **When:** approved, enabled rules run after the scheduled daily sync, in the same mailbox job
   (`sync.run_exclusive`: one sync or run at a time); Run now runs one in the background and the
-  page polls the rule.
+  page polls the rule. Settings › **Sync and run rules** queues a sync with the rules after it,
+  recorded as manual runs; after a plain Sync now finishes, Settings offers the same in a dialog
+  when there are rules to run (`rules_to_run` in `/api/gmail/status`, D-046).
 
 ## The archive (phase 4, D-016 to D-020)
 

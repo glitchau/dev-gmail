@@ -551,3 +551,16 @@ entry: Date, Context, Options considered, Decision, Consequences.
 - Decision: `scripts\worker.ps1 install` adds a second trigger that repeats every 15 minutes,
   with MultipleInstances IgnoreNew: it starts the worker when it isn't running and does nothing
   while it is. At sign-in and restart-on-failure stay as they were.
+
+## D-046: Sync and run rules, and an offer after Sync now
+- Date: 2026-12-13
+- Context: the owner pressed Sync now and expected the rules to run; only the automatic sync
+  runs them (D-035). Asked whether Sync now should always run them, the owner chose a separate
+  button, and a dialog offering to run the rules when a sync is done.
+- Decision: Settings › Gmail connection has **Sync and run rules** next to Sync now (`POST
+  /api/gmail/sync` with `run_rules`): the same queued sync as the automatic one, then every
+  enabled, approved rule that acts, recorded with trigger `manual` (the automatic sync's stay
+  `schedule`). Sync now still only syncs; when it (or a full re-sync) finishes and there are
+  rules to run, a dialog asks "Run the rules" or "Not now". The cap, approvals and starred mail
+  rules are unchanged. `/api/gmail/status` gives `rules_to_run`; with none, the button is off
+  and no dialog shows.

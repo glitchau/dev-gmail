@@ -138,10 +138,12 @@ def run_sync(
     kind: str = "auto",
     client_factory: Callable[[GmailAccount], GmailClient] | None = None,
     run_rules: bool = False,
+    rules_trigger: str = "schedule",
 ) -> None:
     """One sync, start to end, in this thread. kind: auto (incremental if it can) or full.
 
-    run_rules: afterwards, run every approved rule (the daily scheduled sync, D-014).
+    run_rules: afterwards, run every approved rule (the scheduled sync, D-014; or the owner's
+    Sync and run rules, D-046), recorded with rules_trigger ("schedule" or "manual").
     """
     factory = client_factory or make_client
     with get_sessionmaker()() as db:
@@ -173,7 +175,7 @@ def run_sync(
             if run_rules:
                 from app.rules.engine import run_scheduled  # noqa: PLC0415 - avoids a cycle
 
-                run_scheduled(db, client)
+                run_scheduled(db, client, rules_trigger)
         except Exception as exc:  # noqa: BLE001 - recorded for the owner, then the thread ends
             log.exception("Gmail sync failed")
             db.rollback()
