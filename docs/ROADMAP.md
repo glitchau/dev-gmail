@@ -224,3 +224,8 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
 - [x] `/about`, `/privacy` and `/terms`, public and without script; linked from the sign-in page
       (D-044; `backend/tests/test_public_pages.py`, frontend `login.test.tsx` "links to the
       public About, Privacy and Terms pages")
+
+## PC worker comes back on its own (done, 2026-12-13)
+
+- [x] The worker task starts the worker every 15 minutes if it isn't running (D-045; checked on
+      the owner's PC: the task has the repeating trigger, and a stopped worker came back)
