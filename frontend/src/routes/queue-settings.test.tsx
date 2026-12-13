@@ -206,4 +206,39 @@ describe("Queue, sync frequency, AI pause and next rule run", () => {
     ]);
     expect(await screen.findByText("Queued: 1 task ahead of it.")).toBeInTheDocument();
   });
+
+  it("offers Reconnect Gmail when Google refused the stored sign-in", async () => {
+    const sent: string[] = [];
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign });
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      if ((init?.method ?? "GET") !== "GET") sent.push(url);
+      if (url.endsWith("/gmail/oauth/start")) return json({ url: "https://accounts.example/" });
+      return json({
+        configured: true,
+        connected: true,
+        email: "o@gmail.com",
+        connected_at: null,
+        messages: 3,
+        sync_interval_hours: 24,
+        sync_interval_choices: [0, 24],
+        next_sync_at: null,
+        sync_queued: false,
+        sync: {
+          state: "error",
+          last_sync_at: "2026-11-18T00:00:00Z",
+          error: "Google refused (400 invalid_grant).",
+        },
+      });
+    });
+    wrap(<GmailConnectionCard />);
+    expect(
+      await screen.findByText(/Google has ended this app's access to Gmail/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/carries on where it stopped/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Reconnect Gmail/ }));
+    expect(sent).toEqual(["/api/gmail/oauth/start"]);
+    expect(assign).toHaveBeenCalledWith("https://accounts.example/");
+  });
 });

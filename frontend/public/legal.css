@@ -1,0 +1,69 @@
+/* The public pages (/about, /privacy, /terms): plain HTML, no script, light and dark. */
+:root {
+  color-scheme: light dark;
+  --bg: #fafafa;
+  --fg: #1c1c1e;
+  --muted: #5b5b63;
+  --line: #dedee3;
+  --link: #3b5bdb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111114;
+    --fg: #ececf0;
+    --muted: #a3a3ad;
+    --line: #2c2c33;
+    --link: #8ea2f5;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    16px/1.6 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem 4rem;
+}
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin: 0 0 0.25rem;
+}
+h2 {
+  font-size: 1.125rem;
+  margin: 2rem 0 0.5rem;
+}
+p,
+li {
+  margin: 0 0 0.75rem;
+}
+ul {
+  padding-left: 1.25rem;
+}
+a {
+  color: var(--link);
+}
+.updated {
+  color: var(--muted);
+  margin-bottom: 2rem;
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  border-top: 1px solid var(--line);
+  margin-top: 3rem;
+  padding-top: 1rem;
+  font-size: 0.875rem;
+}

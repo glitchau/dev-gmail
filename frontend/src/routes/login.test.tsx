@@ -43,6 +43,17 @@ describe("LoginPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong username or password.");
   });
 
+  it("links to the public About, Privacy and Terms pages", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => json({ authenticated: false }));
+    renderLogin();
+    expect(await screen.findByRole("link", { name: "Privacy" })).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+    expect(screen.getByRole("link", { name: "About" })).toHaveAttribute("href", "/about");
+  });
+
   it("asks for the code after the password", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = String(input);

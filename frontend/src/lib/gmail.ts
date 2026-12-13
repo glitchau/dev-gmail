@@ -11,3 +11,8 @@ export function useGmailStatus() {
       query.state.data?.sync?.state === "running" || query.state.data?.sync_queued ? 2000 : false,
   });
 }
+
+/** Google refused the stored sign-in (revoked or expired): only connecting again helps. */
+export function needsReconnect(status: GmailStatus): boolean {
+  return status.sync?.state === "error" && /invalid_grant/.test(status.sync.error ?? "");
+}

@@ -11,7 +11,7 @@ Private repository `glitchau/dev-gmail`; deployed as https://gmail.mattclout.dev
   activity; the archive; AI categories and polish; Mail page, reader, one-off actions, charts
   and rule ideas), then background jobs with Stop, the Stats page, one task queue, sync
   frequency in Settings, pausing the AI categories, rule run progress and the analysis of
-  sent mail, rule previews in the background, "All except" for a sender, and a rule for every sender, kept senders in their Keep rule only (D-032 to D-042). Next work is whatever
+  sent mail, rule previews in the background, "All except" for a sender, and a rule for every sender, kept senders in their Keep rule only, Reconnect Gmail, public privacy and terms pages (D-032 to D-044). Next work is whatever
   the owner asks for.
 - This repository works on its own: it never refers to the deployment repository in code, build
   or configuration (D-001).
@@ -47,7 +47,8 @@ All checks pass before a commit. Tests without a local database: start a throwaw
 ## Conventions
 
 - **Every protected route depends on `require_admin`** (`app/security/sessions.py`), which also
-  checks the CSRF header on writes. Only `/api/health` and the sign-in routes are public. The
+  checks the CSRF header on writes. Only `/api/health`, the sign-in routes and the plain pages `/about`, `/privacy` and `/terms`
+  (D-044; keep the privacy policy true to what the app does with Gmail data) are public. The
   exception is `/api/worker/*`, for the AI worker on the owner's PC: `require_worker`
   (`app/api/categories.py`), a bearer key stored hashed; never the admin cookie (D-022).
 - **The worker (`app/worker/`) runs on the owner's PC, not the server**: it must not import

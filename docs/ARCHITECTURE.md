@@ -70,7 +70,8 @@ All of it is plain HTTPS with `httpx` (D-009): `app/gmail/oauth.py` and `app/gma
   to `/api/gmail/oauth/callback`. The SameSite=Strict session cookie is not sent on that
   cross-site redirect, so the `state` is the proof; the callback checks the granted scope,
   stores the refresh token encrypted, starts the first sync and redirects to `/settings`.
-  Access tokens live in memory only. Disconnect revokes the token at Google and deletes the
+  Access tokens live in memory only. Reconnect Gmail runs the same flow while connected: the
+  same address only gets the new token, keeping the synced metadata (D-043). Disconnect revokes the token at Google and deletes the
   synced metadata.
 - **Sync (metadata only, D-010; `app/gmail/sync.py`):** full: `users.getProfile` for the
   `historyId`, `users.messages.list` (Spam and Bin excluded) for the ids, `has:attachment` for
@@ -274,6 +275,8 @@ in production, `PUBLIC_URL`.
 
 ## Security
 
+- Public without signing in: `/api/health`, the sign-in routes, and the plain pages `/about`,
+  `/privacy` and `/terms` (D-044).
 - No public sign-up, one admin, password + TOTP, lockout, HttpOnly SameSite=Strict Secure
   cookies, CSRF header on writes, CSP `default-src 'self'` (no inline scripts, no CDN).
 - Secrets in the database (TOTP secret, Gmail refresh token) are encrypted with `ENCRYPTION_KEY`.

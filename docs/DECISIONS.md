@@ -517,3 +517,28 @@ entry: Date, Context, Options considered, Decision, Consequences.
   senders with each other. Analysis › Senders no longer shows Unsubscribe (the Unsubscribe tab
   still does); "All their mail" and "All except" are icon buttons with tooltips (a title, and
   the same name for screen readers).
+
+## D-043: Reconnect Gmail without disconnecting
+- Date: 2026-12-13
+- Context: Google refused the stored sign-in (`400 invalid_grant`: revoked, expired, or the
+  OAuth app back in "Testing"). Every sync then fails, but Connect Gmail only showed when not
+  connected, so the only way back was Disconnect, which deletes the synced metadata. The error
+  also said "Sync now carries on where it stopped", which can't help here.
+- Decision: Settings › Gmail connection always has **Reconnect Gmail** (the same consent flow;
+  it is the main button after an `invalid_grant`). Connecting the same address replaces the
+  token and keeps the synced metadata and rules; a different address still replaces the old
+  one (decided 2026-11-17). After an `invalid_grant` the sync error says to reconnect instead.
+
+## D-044: Public home page, privacy policy and terms
+- Date: 2026-12-13
+- Context: to set the OAuth app to "In production" (D-002), Google's consent screen asks for
+  public links on an authorised domain: the application home page, privacy policy and terms of
+  service. The whole site needed a sign-in. The owner chose to host them on gmail.mattclout.dev
+  rather than the portfolio.
+- Decision: three plain HTML pages with no script, `frontend/public/{about,privacy,terms}.html`
+  (one stylesheet, `legal.css`), served by the backend at `/about`, `/privacy` and `/terms`
+  without signing in (`PUBLIC_PAGES` in `app/main.py`); every other path is still the app. The
+  privacy policy describes what the app really does (metadata; bodies only when opened,
+  archived or categorised; the PC worker; unsubscribe; disconnect) and states the Limited Use
+  of Google's API Services User Data Policy. The sign-in page links to them. Keep the privacy
+  policy in step with what the app does with Gmail data, and update its date.

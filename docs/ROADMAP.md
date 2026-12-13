@@ -211,3 +211,16 @@ Each phase ends with its checks passing, its docs updated and a deployable `main
       `test_entries_overlap_like_coverage`)
 - [x] Unsubscribe only on the Unsubscribe tab; bin/archive buttons as icons with tooltips
       (frontend `phase5.test.tsx` "unsubscribes in one click, closing the tab it opened")
+
+## Reconnect Gmail (done, 2026-12-13)
+
+- [x] Reconnect Gmail while connected, keeping the synced data; a refused sign-in says to
+      reconnect (D-043; `backend/tests/test_gmail.py`
+      `test_reconnecting_after_a_refused_sign_in_keeps_the_mailbox`, frontend
+      `queue-settings.test.tsx` "offers Reconnect Gmail when Google refused the stored sign-in")
+
+## Public pages for Google's consent screen (done, 2026-12-13)
+
+- [x] `/about`, `/privacy` and `/terms`, public and without script; linked from the sign-in page
+      (D-044; `backend/tests/test_public_pages.py`, frontend `login.test.tsx` "links to the
+      public About, Privacy and Terms pages")
