@@ -45,9 +45,12 @@ class Settings(BaseSettings):
     # Gmail (docs/GOOGLE_SETUP.md). Both empty: the Connect button explains what is missing.
     google_client_id: str = ""
     google_client_secret: str = ""
-    # The site's public address, for Google's redirect (https://gmail.mattclout.dev). Empty: taken
+    # The site's public address, for Google's redirect (https://mail.example.com). Empty: taken
     # from each request (fine for http://localhost:5173 in development).
     public_url: str = ""
+    # Where to ask about the site, linked from /about, /privacy and /terms (D-047): mailto: or
+    # https:. Empty: they point to the support email on Google's consent screen.
+    contact_url: str = ""
     # Automatic incremental sync (D-010); off in the tests.
     sync_interval_hours: int = 24
     scheduler_enabled: bool = True

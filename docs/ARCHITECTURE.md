@@ -278,7 +278,8 @@ in production, `PUBLIC_URL`.
 ## Security
 
 - Public without signing in: `/api/health`, the sign-in routes, and the plain pages `/about`,
-  `/privacy` and `/terms` (D-044).
+  `/privacy` and `/terms` (D-044), filled in by `app/pages.py` with the site's host and
+  `CONTACT_URL` (D-047).
 - No public sign-up, one admin, password + TOTP, lockout, HttpOnly SameSite=Strict Secure
   cookies, CSRF header on writes, CSP `default-src 'self'` (no inline scripts, no CDN).
 - Secrets in the database (TOTP secret, Gmail refresh token) are encrypted with `ENCRYPTION_KEY`.
