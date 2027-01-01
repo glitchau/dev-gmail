@@ -582,3 +582,12 @@ entry: Date, Context, Options considered, Decision, Consequences.
 - Consequences: the owner's site needs `CONTACT_URL` in its production settings to keep a
   contact link on its public pages. The git history keeps the author's commit email and the old
   docs; rewriting it is the owner's call.
+
+## D-048: The PC worker runs without a window
+- Date: 2027-01-02
+- Context: with Windows Terminal as the default terminal, `-WindowStyle Hidden` can leave a
+  window open. Closing it stopped the worker, and the 15-minute trigger (D-045) opened it again.
+- Decision: `scripts\worker.ps1 install` starts the task through `conhost.exe --headless`.
+  `install` and `remove` also end a worker that stopping the task leaves running.
+- Consequences: Task Scheduler always shows the last result as 0, so restart-on-failure no
+  longer applies: the 15-minute trigger restarts a failed worker. Errors are in `data\worker.log`.

@@ -3,9 +3,9 @@
     The AI category worker on this PC (docs/AI_CATEGORIES.md): install it to start at sign-in,
     run it once, or remove it.
 .DESCRIPTION
-    install   register the Windows task 'Mail Tidy AI worker' (starts at every sign-in, restarts
-              if it fails, and every 15 minutes starts it if it isn't running, say after it was
-              stopped from outside) and start it now; output in data\worker.log
+    install   register the Windows task 'Mail Tidy AI worker' (starts at every sign-in, without
+              a window, and every 15 minutes starts it if it isn't running, say after it failed
+              or was stopped from outside) and start it now; output in data\worker.log
     once      categorise one batch in this window, to check the settings
     status    whether the task is registered and running, and the end of its log
     remove    stop and unregister the task
@@ -27,6 +27,14 @@ function Assert-Ready {
     }
 }
 
+# Stopping the task can leave its Python running, so end that too (only this folder's worker).
+function Stop-Worker {
+    Stop-ScheduledTask -TaskName $name
+    Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" |
+        Where-Object { $_.CommandLine -like "*$python*-m app.worker*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
 switch ($Action) {
     'once' {
         Assert-Ready
@@ -36,8 +44,11 @@ switch ($Action) {
     'install' {
         Assert-Ready
         New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+        if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { Stop-Worker }
         $cmd = "& '$python' -m app.worker *> '$log'"
-        $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command `"$cmd`"" -WorkingDirectory $backend
+        # conhost --headless: no window. With Windows Terminal as the default terminal,
+        # -WindowStyle Hidden alone can leave one open. (The task's last result is then always 0.)
+        $taskAction = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -WindowStyle Hidden -Command `"$cmd`"" -WorkingDirectory $backend
         $atLogOn = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
         # A stopped (not failed) worker isn't restarted by RestartCount: this brings it back. While
         # it runs, the default MultipleInstances (IgnoreNew) makes the repeat do nothing.
@@ -55,7 +66,7 @@ switch ($Action) {
     }
     'remove' {
         if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
-            Stop-ScheduledTask -TaskName $name
+            Stop-Worker
             Unregister-ScheduledTask -TaskName $name -Confirm:$false
             Write-Host "Removed '$name'."
         } else { Write-Host "'$name' is not registered." }

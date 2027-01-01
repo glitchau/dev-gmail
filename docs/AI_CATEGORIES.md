@@ -58,10 +58,9 @@ scripts\worker.ps1 status       # running? and the end of data\worker.log
 scripts\worker.ps1 remove       # stop it for good
 ```
 
-It restarts by itself (up to 10 times, a minute apart) if it fails, and every 15 minutes the
-task starts it again if it isn't running (say it was stopped from outside, which doesn't count
-as a failure; D-045). Run `install` again after updating, to register the task this way. Its
-log is `data\worker.log` (git-ignored).
+It runs without a window (D-048), and every 15 minutes the task starts it again if it isn't
+running, whether it failed or was stopped from outside (D-045). Run `install` again after
+updating, to register the task this way. Its log is `data\worker.log` (git-ignored).
 
 ### On macOS or Linux
 
